@@ -23,11 +23,19 @@ public class AuthTokenProperties {
         @DefaultValue("") String privateKeyPem,
         @DefaultValue("") String publicKeyPem
     ) {
-        this.issuer = issuer;
-        this.audience = audience;
-        this.accessTtlSeconds = accessTtlSeconds;
-        this.refreshTtlSeconds = refreshTtlSeconds;
-        this.privateKeyPem = privateKeyPem;
-        this.publicKeyPem = publicKeyPem;
+        this.issuer = defaultIfBlank(issuer, "consentidos-auth");
+        this.audience = defaultIfBlank(audience, "consentidos-web");
+        this.accessTtlSeconds = positiveOrDefault(accessTtlSeconds, 900L);
+        this.refreshTtlSeconds = positiveOrDefault(refreshTtlSeconds, 604800L);
+        this.privateKeyPem = privateKeyPem == null ? "" : privateKeyPem;
+        this.publicKeyPem = publicKeyPem == null ? "" : publicKeyPem;
+    }
+
+    private String defaultIfBlank(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private long positiveOrDefault(long value, long fallback) {
+        return value > 0 ? value : fallback;
     }
 }

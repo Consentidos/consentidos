@@ -43,20 +43,19 @@ public class LoginWithGoogleUseCase {
     }
 
     public TokenPair execute(LoginWithGoogleCommand command) {
+        String preAuthAttemptKey = preAuthAttemptKey(command.deviceId(), command.clientIp());
+        ensureNotBlocked(preAuthAttemptKey);
+
         GoogleIdentity identity;
         try {
             identity = googleIdentityVerifier.verifyIdToken(command.idToken());
         } catch (SecurityException ex) {
-            registerFailure("unknown", command.deviceId(), command.clientIp(), command.userAgent(), "unknown");
+            registerFailure(preAuthAttemptKey, command.deviceId(), command.clientIp(), command.userAgent(), "unknown");
             throw ex;
         }
 
         String attemptKey = loginAttemptKey(identity.sub(), command.deviceId());
-        loginAttemptRepository.findByKey(attemptKey)
-            .filter(state -> state.isBlocked(Instant.now()))
-            .ifPresent(state -> {
-                throw new IllegalArgumentException("Login temporarily blocked");
-            });
+        ensureNotBlocked(attemptKey);
 
         AuthUser user = authUserRepository.findActiveByGoogleSub(identity.sub()).orElse(null);
         if (user == null) {
@@ -82,6 +81,7 @@ public class LoginWithGoogleUseCase {
             null
         ));
 
+        loginAttemptRepository.clear(preAuthAttemptKey);
         loginAttemptRepository.clear(attemptKey);
 
         return new TokenPair(
@@ -113,6 +113,20 @@ public class LoginWithGoogleUseCase {
 
     private String loginAttemptKey(String userId, String deviceId) {
         return userId + ":" + (deviceId == null || deviceId.isBlank() ? "unknown-device" : deviceId);
+    }
+
+    private String preAuthAttemptKey(String deviceId, String clientIp) {
+        String resolvedDeviceId = deviceId == null || deviceId.isBlank() ? "unknown-device" : deviceId;
+        String resolvedIp = clientIp == null || clientIp.isBlank() ? "unknown-ip" : clientIp;
+        return "preauth:" + resolvedDeviceId + ":" + resolvedIp;
+    }
+
+    private void ensureNotBlocked(String key) {
+        loginAttemptRepository.findByKey(key)
+            .filter(state -> state.isBlocked(Instant.now()))
+            .ifPresent(state -> {
+                throw new IllegalArgumentException("Login temporarily blocked");
+            });
     }
 }
 

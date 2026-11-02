@@ -14,5 +14,12 @@ public interface RefreshTokenSessionRepository {
     void revoke(String tokenId, String reason);
 
     void revokeByUserId(String userId, String reason);
+
+    boolean rotateIfActive(
+        String userId,
+        String currentTokenId,
+        RefreshTokenSession nextSession,
+        String reason
+    );
 }
 

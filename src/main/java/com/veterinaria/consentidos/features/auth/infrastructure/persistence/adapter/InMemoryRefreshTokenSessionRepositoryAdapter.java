@@ -62,5 +62,33 @@ public class InMemoryRefreshTokenSessionRepositoryAdapter implements RefreshToke
             revoke(tokenId, reason);
         }
     }
+
+    @Override
+    public boolean rotateIfActive(String userId, String currentTokenId, RefreshTokenSession nextSession, String reason) {
+        synchronized (activeTokenByUserId) {
+            String activeTokenId = activeTokenByUserId.get(userId);
+            if (!currentTokenId.equals(activeTokenId)) {
+                return false;
+            }
+
+            RefreshTokenSession current = sessions.get(currentTokenId);
+            if (current == null || current.isRevoked() || current.expiresAt().isBefore(Instant.now())) {
+                return false;
+            }
+
+            sessions.computeIfPresent(currentTokenId, (key, session) -> new RefreshTokenSession(
+                session.tokenId(),
+                session.userId(),
+                session.sessionId(),
+                session.expiresAt(),
+                session.issuedAt(),
+                Instant.now(),
+                reason
+            ));
+            sessions.put(nextSession.tokenId(), nextSession);
+            activeTokenByUserId.put(userId, nextSession.tokenId());
+            return true;
+        }
+    }
 }
 

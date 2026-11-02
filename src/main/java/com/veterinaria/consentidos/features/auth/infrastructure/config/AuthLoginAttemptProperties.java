@@ -17,8 +17,8 @@ public class AuthLoginAttemptProperties {
         @DefaultValue("120") long windowSeconds,
         @DefaultValue("900") long lockoutSeconds
     ) {
-        this.maxAttempts = maxAttempts;
-        this.windowSeconds = windowSeconds;
-        this.lockoutSeconds = lockoutSeconds;
+        this.maxAttempts = maxAttempts > 0 ? maxAttempts : 3;
+        this.windowSeconds = windowSeconds > 0 ? windowSeconds : 120L;
+        this.lockoutSeconds = lockoutSeconds > 0 ? lockoutSeconds : 900L;
     }
 }

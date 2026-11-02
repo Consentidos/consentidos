@@ -8,6 +8,7 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Getter
 @Validated
@@ -20,7 +21,16 @@ public class GoogleAuthProperties {
     private final List<String> allowedDomains;
 
     public GoogleAuthProperties(List<String> clientIds, List<String> allowedDomains) {
-        this.clientIds = Objects.requireNonNullElse(clientIds, List.of());
-        this.allowedDomains = Objects.requireNonNullElse(allowedDomains, List.of());
+        this.clientIds = sanitize(clientIds);
+        this.allowedDomains = sanitize(allowedDomains);
+    }
+
+    private List<String> sanitize(List<String> values) {
+        return Objects.requireNonNullElse(values, List.<String>of())
+            .stream()
+            .filter(Objects::nonNull)
+            .map(String::trim)
+            .filter(value -> !value.isBlank())
+            .collect(Collectors.toList());
     }
 }

@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import io.lettuce.core.TransactionResult;
 
 @Component
 @Profile("!local | external-storage")
@@ -98,6 +99,58 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
     @Override
     public void revokeByUserId(String userId, String reason) {
         findActiveByUserId(userId).ifPresent(session -> revoke(session.tokenId(), reason));
+    }
+
+    @Override
+    public boolean rotateIfActive(String userId, String currentTokenId, RefreshTokenSession nextSession, String reason) {
+        RedisCommands<String, String> commands = connection.sync();
+        String activeKey = activeUserKey(userId);
+        String currentSessionKey = sessionKey(currentTokenId);
+        String nextSessionKey = sessionKey(nextSession.tokenId());
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            commands.watch(activeKey, currentSessionKey);
+            String activeTokenId = commands.get(activeKey);
+            if (!currentTokenId.equals(activeTokenId)) {
+                commands.unwatch();
+                return false;
+            }
+
+            Map<String, String> currentHash = commands.hgetall(currentSessionKey);
+            if (currentHash == null || currentHash.isEmpty()) {
+                commands.unwatch();
+                return false;
+            }
+
+            RefreshTokenSession current = fromHash(currentHash);
+            if (current.isRevoked() || current.expiresAt().isBefore(Instant.now())) {
+                commands.unwatch();
+                return false;
+            }
+            RefreshTokenSession revoked = new RefreshTokenSession(
+                current.tokenId(),
+                current.userId(),
+                current.sessionId(),
+                current.expiresAt(),
+                current.issuedAt(),
+                Instant.now(),
+                reason
+            );
+
+            commands.multi();
+            commands.hset(currentSessionKey, toHash(revoked));
+            commands.expire(currentSessionKey, ttlSeconds(revoked.expiresAt()));
+            commands.hset(nextSessionKey, toHash(nextSession));
+            commands.expire(nextSessionKey, ttlSeconds(nextSession.expiresAt()));
+            commands.set(activeKey, nextSession.tokenId());
+            commands.expire(activeKey, ttlSeconds(nextSession.expiresAt()));
+            TransactionResult result = commands.exec();
+            if (result != null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
       private Map<String, String> toHash(RefreshTokenSession session) {

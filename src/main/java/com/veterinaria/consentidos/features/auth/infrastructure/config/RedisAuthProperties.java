@@ -20,20 +20,20 @@ public class RedisAuthProperties {
     public RedisAuthProperties(
         @DefaultValue("") String host,
         @DefaultValue("6379") int port,
-        @DefaultValue("default") String username,
+        @DefaultValue("") String username,
         @DefaultValue("") String password,
         @DefaultValue("true") boolean ssl,
         @DefaultValue("0") int database,
         @DefaultValue("10") long timeoutSeconds,
         @DefaultValue("consentidos:auth") String keyPrefix
     ) {
-        this.host = host;
-        this.port = port;
-        this.username = username;
-        this.password = password;
+        this.host = host == null ? "" : host;
+        this.port = port > 0 ? port : 6379;
+        this.username = username == null ? "" : username;
+        this.password = password == null ? "" : password;
         this.ssl = ssl;
-        this.database = database;
-        this.timeoutSeconds = timeoutSeconds;
-        this.keyPrefix = keyPrefix;
+        this.database = Math.max(0, database);
+        this.timeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : 10L;
+        this.keyPrefix = keyPrefix == null || keyPrefix.isBlank() ? "consentidos:auth" : keyPrefix;
     }
 }

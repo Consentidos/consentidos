@@ -43,23 +43,14 @@ public class RefreshSessionUseCase {
             throw new SecurityException("Refresh token expired");
         }
 
-        RefreshTokenSession activeSession = refreshTokenSessionRepository.findActiveByUserId(parsed.userId())
-            .orElseThrow(() -> new SecurityException("Refresh token already revoked"));
-
-        if (!activeSession.tokenId().equals(savedSession.tokenId())) {
-            throw new SecurityException("Refresh token already revoked");
-        }
-
         AuthUser user = authUserRepository.findActiveByUserId(parsed.userId())
             .orElseThrow(() -> new SecurityException("User is not active"));
-
-        refreshTokenSessionRepository.revoke(savedSession.tokenId(), "rotated");
 
         String newRefreshTokenId = UUID.randomUUID().toString();
         JwtTokenService.SignedToken access = jwtTokenService.createAccessToken(user, parsed.sessionId());
         JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(user, parsed.sessionId(), newRefreshTokenId);
 
-        refreshTokenSessionRepository.save(new RefreshTokenSession(
+        RefreshTokenSession nextSession = new RefreshTokenSession(
             newRefreshTokenId,
             user.userId(),
             parsed.sessionId(),
@@ -67,7 +58,17 @@ public class RefreshSessionUseCase {
             Instant.now(),
             null,
             null
-        ));
+        );
+
+        boolean rotated = refreshTokenSessionRepository.rotateIfActive(
+            user.userId(),
+            savedSession.tokenId(),
+            nextSession,
+            "rotated"
+        );
+        if (!rotated) {
+            throw new SecurityException("Refresh token already revoked");
+        }
 
         return new TokenPair(
             access.token(),

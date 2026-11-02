@@ -6,6 +6,7 @@ import com.veterinaria.consentidos.features.auth.domain.repository.LoginAttemptR
 import com.veterinaria.consentidos.features.auth.infrastructure.config.RedisAuthProperties;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
+import io.lettuce.core.TransactionResult;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
@@ -57,29 +58,49 @@ public class RedisLoginAttemptRepositoryAdapter extends AbstractLoginAttemptRepo
         LoginAttemptPolicy policy
     ) {
         RedisCommands<String, String> commands = connection.sync();
-        Instant now = Instant.now();
-        Optional<LoginAttemptState> current = findByKey(key);
+        String storageKey = redisKey(key);
 
-        Instant windowStartedAt = current.map(LoginAttemptState::windowStartedAt).orElse(now);
-        int attempts = current.map(LoginAttemptState::attempts).orElse(0) + 1;
-        Instant blockedUntil = attempts >= policy.maxAttempts() ? now.plus(policy.lockout()) : null;
-        Instant expiresAt = blockedUntil != null ? blockedUntil : windowStartedAt.plus(policy.window());
+        for (int attempt = 0; attempt < 5; attempt++) {
+            commands.watch(storageKey);
 
-        LoginAttemptState state = buildState(new LoginAttemptBuildInput(
-            key,
-            userHint,
-            deviceId,
-            clientIp,
-            userAgent,
-            attempts,
-            windowStartedAt,
-            now,
-            blockedUntil,
-            expiresAt
-        ));
+            Instant now = Instant.now();
+            Map<String, String> values = commands.hgetall(storageKey);
+            LoginAttemptState current = null;
+            if (values != null && !values.isEmpty()) {
+                LoginAttemptState existing = fromHash(key, values);
+                if (!existing.isExpired(now)) {
+                    current = existing;
+                }
+            }
 
-        commands.hset(redisKey(key), toStorageMap(state));
-        commands.expire(redisKey(key), ttlSeconds(state.expiresAt()));
+            Instant windowStartedAt = current == null ? now : current.windowStartedAt();
+            int attempts = current == null ? 1 : current.attempts() + 1;
+            Instant blockedUntil = attempts >= policy.maxAttempts() ? now.plus(policy.lockout()) : null;
+            Instant expiresAt = blockedUntil != null ? blockedUntil : windowStartedAt.plus(policy.window());
+
+            LoginAttemptState nextState = buildState(new LoginAttemptBuildInput(
+                key,
+                userHint,
+                deviceId,
+                clientIp,
+                userAgent,
+                attempts,
+                windowStartedAt,
+                now,
+                blockedUntil,
+                expiresAt
+            ));
+
+            commands.multi();
+            commands.hset(storageKey, toStorageMap(nextState));
+            commands.expire(storageKey, ttlSeconds(nextState.expiresAt()));
+            TransactionResult txResult = commands.exec();
+            if (txResult != null) {
+                return;
+            }
+        }
+
+        throw new IllegalStateException("Unable to register login failure due to concurrent updates");
     }
 
     @Override

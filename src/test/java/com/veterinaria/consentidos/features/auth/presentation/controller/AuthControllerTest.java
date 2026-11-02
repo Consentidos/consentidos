@@ -16,10 +16,12 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import org.mockito.ArgumentCaptor;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -100,6 +102,32 @@ class AuthControllerTest {
             .andExpect(jsonPath("$.message").value("Session closed successfully"));
 
         verify(logoutUseCase).execute(any(LogoutCommand.class));
+    }
+
+    @Test
+    void loginShouldNormalizeDeviceAndPreferForwardedIp() throws Exception {
+        TokenPair pair = new TokenPair(
+            "access",
+            "refresh",
+            Instant.now().plusSeconds(600),
+            Instant.now().plusSeconds(3600),
+            "Bearer",
+            "session-1"
+        );
+        when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class))).thenReturn(pair);
+
+        mockMvc.perform(post("/api/auth/login")
+                .header("X-Forwarded-For", "10.0.0.1, 192.168.1.1")
+                .header("User-Agent", "JUnit")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new LoginBody("token"))))
+            .andExpect(status().isOk());
+
+        ArgumentCaptor<LoginWithGoogleCommand> captor = ArgumentCaptor.forClass(LoginWithGoogleCommand.class);
+        verify(loginWithGoogleUseCase).execute(captor.capture());
+        assertEquals("unknown-device", captor.getValue().deviceId());
+        assertEquals("10.0.0.1", captor.getValue().clientIp());
+        assertEquals("JUnit", captor.getValue().userAgent());
     }
 
     private record LoginBody(String idToken) {

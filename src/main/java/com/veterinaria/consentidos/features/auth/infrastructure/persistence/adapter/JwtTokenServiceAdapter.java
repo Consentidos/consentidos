@@ -93,6 +93,7 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
             Claims claims = Jwts.parser()
                 .verifyWith(cachedPublicKey.get())
                 .requireIssuer(properties.getIssuer())
+                .requireAudience(properties.getAudience())
                 .build()
                 .parseSignedClaims(refreshToken)
                 .getPayload();
@@ -105,6 +106,9 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
             String userId = claims.getSubject();
             String sessionId = claims.get(CLAIM_SESSION_ID, String.class);
             String tokenId = claims.getId();
+            if (userId == null || userId.isBlank() || sessionId == null || sessionId.isBlank() || tokenId == null || tokenId.isBlank()) {
+                throw new SecurityException("Invalid refresh token payload");
+            }
 
             return new ParsedRefreshToken(
                 userId,
@@ -149,5 +153,6 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
             .replace("-----END PUBLIC KEY-----", "")
             .replaceAll("\\s", "");
     }
+
 }
 
