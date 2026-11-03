@@ -54,6 +54,6 @@ curl --location 'http://localhost:8080/api/auth/login' \
 Edita placeholders en `scripts/seed-auth-admin.sql` y ejecútalo manualmente cuando necesites crear un admin en dev/test.
 
 ```powershell
-psql "$env:SPRING_DATASOURCE_URL" -U "$env:SPRING_DATASOURCE_USERNAME" -f .\scripts\seed-auth-admin.sql
+psql ($env:SPRING_DATASOURCE_URL -replace '^jdbc:', '') -U "$env:SPRING_DATASOURCE_USERNAME" -f .\scripts\seed-auth-admin.sql
 ```
 
