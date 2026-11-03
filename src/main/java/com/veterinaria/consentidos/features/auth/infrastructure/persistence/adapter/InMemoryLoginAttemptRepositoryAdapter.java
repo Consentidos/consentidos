@@ -41,26 +41,9 @@ public class InMemoryLoginAttemptRepositoryAdapter extends AbstractLoginAttemptR
         String userAgent,
         LoginAttemptPolicy policy
     ) {
+        AttemptIdentity identity = new AttemptIdentity(key, userHint, deviceId, clientIp, userAgent);
         Instant now = Instant.now();
-        attempts.compute(key, (currentKey, current) -> {
-            Instant windowStartedAt = current == null || current.isExpired(now) ? now : current.windowStartedAt();
-            int count = current == null || current.isExpired(now) ? 1 : current.attempts() + 1;
-            Instant blockedUntil = count >= policy.maxAttempts() ? now.plus(policy.lockout()) : null;
-            Instant expiresAt = blockedUntil != null ? blockedUntil : windowStartedAt.plus(policy.window());
-
-            return buildState(new LoginAttemptBuildInput(
-                currentKey,
-                userHint,
-                deviceId,
-                clientIp,
-                userAgent,
-                count,
-                windowStartedAt,
-                now,
-                blockedUntil,
-                expiresAt
-            ));
-        });
+        attempts.compute(key, (ignored, current) -> buildStateFromTransition(new AttemptTransitionInput(identity, policy, now, current)));
     }
 
     @Override

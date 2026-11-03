@@ -22,6 +22,13 @@ public class RedisLoginAttemptRepositoryAdapter extends AbstractLoginAttemptRepo
 
     private static final String PREFIX = "login:attempt:";
 
+    private record RedisAttemptContext(
+        String storageKey,
+        AttemptIdentity identity,
+        LoginAttemptPolicy policy
+    ) {
+    }
+
     private final RedisClient redisClient;
     private final StatefulRedisConnection<String, String> connection;
     private final RedisAuthProperties properties;
@@ -61,12 +68,16 @@ public class RedisLoginAttemptRepositoryAdapter extends AbstractLoginAttemptRepo
         String userAgent,
         LoginAttemptPolicy policy
     ) {
-        String storageKey = redisKey(key);
+        RedisAttemptContext context = new RedisAttemptContext(
+            redisKey(key),
+            new AttemptIdentity(key, userHint, deviceId, clientIp, userAgent),
+            policy
+        );
 
         try (StatefulRedisConnection<String, String> txConnection = redisClient.connect()) {
             RedisCommands<String, String> txCommands = txConnection.sync();
             for (int attempt = 0; attempt < 5; attempt++) {
-                if (tryRegisterFailure(txCommands, storageKey, key, userHint, deviceId, clientIp, userAgent, policy)) {
+                if (tryRegisterFailure(txCommands, context)) {
                     return;
                 }
             }
@@ -77,72 +88,37 @@ public class RedisLoginAttemptRepositoryAdapter extends AbstractLoginAttemptRepo
 
     private boolean tryRegisterFailure(
         RedisCommands<String, String> commands,
-        String storageKey,
-        String key,
-        String userHint,
-        String deviceId,
-        String clientIp,
-        String userAgent,
-        LoginAttemptPolicy policy
+        RedisAttemptContext context
     ) {
-        commands.watch(storageKey);
+        commands.watch(context.storageKey());
         Instant now = Instant.now();
-        LoginAttemptState current = loadCurrentState(commands, storageKey, key, now).orElse(null);
-        LoginAttemptState nextState = buildNextState(key, userHint, deviceId, clientIp, userAgent, policy, now, current);
+        LoginAttemptState current = loadCurrentState(commands, context, now).orElse(null);
+        LoginAttemptState nextState = buildStateFromTransition(new AttemptTransitionInput(context.identity(), context.policy(), now, current));
 
         commands.multi();
-        commands.hset(storageKey, toStorageMap(nextState));
-        commands.expire(storageKey, ttlSeconds(nextState.expiresAt()));
+        commands.hset(context.storageKey(), toStorageMap(nextState));
+        commands.expire(context.storageKey(), ttlSeconds(nextState.expiresAt()));
         TransactionResult txResult = commands.exec();
         return txResult != null;
     }
 
     private Optional<LoginAttemptState> loadCurrentState(
         RedisCommands<String, String> commands,
-        String storageKey,
-        String key,
+        RedisAttemptContext context,
         Instant now
     ) {
-        Map<String, String> values = commands.hgetall(storageKey);
+        Map<String, String> values = commands.hgetall(context.storageKey());
         if (values == null || values.isEmpty()) {
             return Optional.empty();
         }
 
-        LoginAttemptState existing = fromHash(key, values);
+        LoginAttemptState existing = fromHash(context.identity().key(), values);
         if (existing.isExpired(now)) {
             return Optional.empty();
         }
         return Optional.of(existing);
     }
 
-    private LoginAttemptState buildNextState(
-        String key,
-        String userHint,
-        String deviceId,
-        String clientIp,
-        String userAgent,
-        LoginAttemptPolicy policy,
-        Instant now,
-        LoginAttemptState current
-    ) {
-        Instant windowStartedAt = current == null ? now : current.windowStartedAt();
-        int attempts = current == null ? 1 : current.attempts() + 1;
-        Instant blockedUntil = attempts >= policy.maxAttempts() ? now.plus(policy.lockout()) : null;
-        Instant expiresAt = blockedUntil != null ? blockedUntil : windowStartedAt.plus(policy.window());
-
-        return buildState(new LoginAttemptBuildInput(
-            key,
-            userHint,
-            deviceId,
-            clientIp,
-            userAgent,
-            attempts,
-            windowStartedAt,
-            now,
-            blockedUntil,
-            expiresAt
-        ));
-    }
 
     @Override
     public void clear(String key) {
