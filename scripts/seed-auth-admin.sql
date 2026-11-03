@@ -1,34 +1,23 @@
--- ============================================================
--- V3 - Seed auth admin user (person + auth user)
--- ============================================================
--- Notes:
--- 1) This migration is create-only.
--- 2) It fails fast if google_sub or email already exists in auth_users.
--- 3) Replace placeholder values before running in shared environments.
+-- Manual seed script for auth admin user (PostgreSQL)
+-- Usage: run manually in dev/test after Flyway migrations.
+-- Replace placeholders before execution.
 
 DO $$
 DECLARE
     v_person_id BIGINT;
+    v_user_id UUID := '11111111-1111-1111-1111-111111111111';
     v_google_sub TEXT := 'REPLACE_ME_GOOGLE_SUB';
-    v_email TEXT := 'admin.seed@gmail.com';
+    v_email TEXT := 'REPLACE_ME_EMAIL@example.com';
 BEGIN
-    IF v_google_sub LIKE 'REPLACE_ME_%' THEN
-        RAISE EXCEPTION 'Seed aborted: replace v_google_sub placeholder before applying migration V3.';
+    IF v_google_sub LIKE 'REPLACE_ME_%' OR v_email LIKE 'REPLACE_ME_%' THEN
+        RAISE EXCEPTION 'Seed aborted: replace placeholders v_google_sub and v_email before running.';
     END IF;
 
-    IF EXISTS (
-        SELECT 1
-        FROM auth_users
-        WHERE google_sub = v_google_sub
-    ) THEN
+    IF EXISTS (SELECT 1 FROM auth_users WHERE google_sub = v_google_sub) THEN
         RAISE EXCEPTION 'Seed aborted: google_sub already exists in auth_users.';
     END IF;
 
-    IF EXISTS (
-        SELECT 1
-        FROM auth_users
-        WHERE email = v_email
-    ) THEN
+    IF EXISTS (SELECT 1 FROM auth_users WHERE email = v_email) THEN
         RAISE EXCEPTION 'Seed aborted: email already exists in auth_users.';
     END IF;
 
@@ -58,7 +47,7 @@ BEGIN
         updated_at,
         last_login_at
     ) VALUES (
-        '11111111-1111-1111-1111-111111111111',
+        v_user_id,
         v_person_id,
         v_google_sub,
         v_email,

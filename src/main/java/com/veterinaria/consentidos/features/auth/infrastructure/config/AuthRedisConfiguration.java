@@ -31,8 +31,12 @@ public class AuthRedisConfiguration {
             builder.withSsl(true);
         }
 
-        if (properties.getUsername() != null && !properties.getUsername().isBlank()) {
-            builder.withAuthentication(properties.getUsername(), properties.getPassword() == null ? "" : properties.getPassword());
+        String username = properties.getUsername();
+        String password = properties.getPassword() == null ? "" : properties.getPassword();
+        if (username != null && !username.isBlank()) {
+            builder.withAuthentication(username, password);
+        } else if (!password.isBlank()) {
+            builder.withPassword(password.toCharArray());
         }
 
         this.redisClient = RedisClient.create(builder.build());

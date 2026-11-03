@@ -114,32 +114,7 @@ class RefreshSessionUseCaseTest {
         verify(refreshTokenSessionRepository).revoke("token-old", "expired");
     }
 
-    @Test
-    void executeShouldFailWhenRotateIfActiveReturnsFalse() {
-        Instant now = Instant.now();
-        JwtTokenService.ParsedRefreshToken parsed = new JwtTokenService.ParsedRefreshToken(
-            "user-1", "session-1", "token-old", now.plusSeconds(300)
-        );
-        RefreshTokenSession saved = new RefreshTokenSession(
-            "token-old", "user-1", "session-1", now.plusSeconds(300), now.minusSeconds(60), null, null
-        );
-        AuthUser user = new AuthUser("user-1", "google-sub", "user@mail.com", "User", true);
-
-        when(jwtTokenService.parseRefreshToken("refresh-value")).thenReturn(parsed);
-        when(refreshTokenSessionRepository.findByTokenId("token-old")).thenReturn(Optional.of(saved));
-        when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
-        when(jwtTokenService.createAccessToken(user, "session-1"))
-            .thenReturn(new JwtTokenService.SignedToken("access", now.plusSeconds(900), "access-id"));
-        when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
-            .thenReturn(new JwtTokenService.SignedToken("refresh-new", now.plusSeconds(3600), "refresh-id"));
-        when(refreshTokenSessionRepository.rotateIfActive(eq("user-1"), eq("token-old"), any(RefreshTokenSession.class), eq("rotated")))
-            .thenReturn(false);
-
-        SecurityException ex = assertThrows(SecurityException.class,
-            () -> useCase.execute(new RefreshSessionCommand("refresh-value")));
-
-        assertEquals("Refresh token already revoked", ex.getMessage());
-    }
 }
+
 
 

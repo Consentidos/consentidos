@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AuthConfigurationPropertiesTest {
 
@@ -29,6 +30,7 @@ class AuthConfigurationPropertiesTest {
 
         assertEquals(List.of("client-a", "client-b"), properties.getClientIds());
         assertEquals(List.of("gmail.com", "corp.local"), properties.getAllowedDomains());
+        assertThrows(UnsupportedOperationException.class, () -> properties.getClientIds().add("new-client"));
     }
 
     @Test
@@ -62,4 +64,5 @@ class AuthConfigurationPropertiesTest {
         assertEquals(900L, properties.getLockoutSeconds());
     }
 }
+
 

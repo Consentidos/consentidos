@@ -3,6 +3,8 @@ package com.veterinaria.consentidos.features.auth.infrastructure.persistence.ada
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.RedisAuthProperties;
+import io.lettuce.core.RedisClient;
+import io.lettuce.core.TransactionResult;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
 import org.springframework.context.annotation.Profile;
@@ -13,7 +15,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import io.lettuce.core.TransactionResult;
 
 @Component
 @Profile("!local | external-storage")
@@ -22,13 +23,16 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
     private static final String SESSION_PREFIX = "refresh:session:";
     private static final String ACTIVE_USER_PREFIX = "refresh:active-user:";
 
+    private final RedisClient redisClient;
     private final StatefulRedisConnection<String, String> connection;
     private final RedisAuthProperties properties;
 
     public RedisRefreshTokenSessionRepositoryAdapter(
+        RedisClient redisClient,
         StatefulRedisConnection<String, String> connection,
         RedisAuthProperties properties
     ) {
+        this.redisClient = redisClient;
         this.connection = connection;
         this.properties = properties;
     }
@@ -103,57 +107,79 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 
     @Override
     public boolean rotateIfActive(String userId, String currentTokenId, RefreshTokenSession nextSession, String reason) {
-        RedisCommands<String, String> commands = connection.sync();
         String activeKey = activeUserKey(userId);
         String currentSessionKey = sessionKey(currentTokenId);
         String nextSessionKey = sessionKey(nextSession.tokenId());
 
-        for (int attempt = 0; attempt < 3; attempt++) {
-            commands.watch(activeKey, currentSessionKey);
-            String activeTokenId = commands.get(activeKey);
-            if (!currentTokenId.equals(activeTokenId)) {
-                commands.unwatch();
-                return false;
-            }
-
-            Map<String, String> currentHash = commands.hgetall(currentSessionKey);
-            if (currentHash == null || currentHash.isEmpty()) {
-                commands.unwatch();
-                return false;
-            }
-
-            RefreshTokenSession current = fromHash(currentHash);
-            if (current.isRevoked() || current.expiresAt().isBefore(Instant.now())) {
-                commands.unwatch();
-                return false;
-            }
-            RefreshTokenSession revoked = new RefreshTokenSession(
-                current.tokenId(),
-                current.userId(),
-                current.sessionId(),
-                current.expiresAt(),
-                current.issuedAt(),
-                Instant.now(),
-                reason
-            );
-
-            commands.multi();
-            commands.hset(currentSessionKey, toHash(revoked));
-            commands.expire(currentSessionKey, ttlSeconds(revoked.expiresAt()));
-            commands.hset(nextSessionKey, toHash(nextSession));
-            commands.expire(nextSessionKey, ttlSeconds(nextSession.expiresAt()));
-            commands.set(activeKey, nextSession.tokenId());
-            commands.expire(activeKey, ttlSeconds(nextSession.expiresAt()));
-            TransactionResult result = commands.exec();
-            if (result != null) {
-                return true;
+        try (StatefulRedisConnection<String, String> txConnection = redisClient.connect()) {
+            RedisCommands<String, String> txCommands = txConnection.sync();
+            for (int attempt = 0; attempt < 3; attempt++) {
+                Boolean rotated = tryRotateOnce(txCommands, activeKey, currentSessionKey, currentTokenId, nextSessionKey, nextSession, reason);
+                if (Boolean.TRUE.equals(rotated)) {
+                    return true;
+                }
+                if (Boolean.FALSE.equals(rotated)) {
+                    return false;
+                }
             }
         }
 
         return false;
     }
 
-      private Map<String, String> toHash(RefreshTokenSession session) {
+    private Boolean tryRotateOnce(
+        RedisCommands<String, String> commands,
+        String activeKey,
+        String currentSessionKey,
+        String currentTokenId,
+        String nextSessionKey,
+        RefreshTokenSession nextSession,
+        String reason
+    ) {
+        commands.watch(activeKey, currentSessionKey);
+        String activeTokenId = commands.get(activeKey);
+        if (!currentTokenId.equals(activeTokenId)) {
+            commands.unwatch();
+            return false;
+        }
+
+        Map<String, String> currentHash = commands.hgetall(currentSessionKey);
+        if (currentHash == null || currentHash.isEmpty()) {
+            commands.unwatch();
+            return false;
+        }
+
+        RefreshTokenSession current = fromHash(currentHash);
+        if (current.isRevoked() || current.expiresAt().isBefore(Instant.now())) {
+            commands.unwatch();
+            return false;
+        }
+
+        RefreshTokenSession revoked = new RefreshTokenSession(
+            current.tokenId(),
+            current.userId(),
+            current.sessionId(),
+            current.expiresAt(),
+            current.issuedAt(),
+            Instant.now(),
+            reason
+        );
+
+        commands.multi();
+        commands.hset(currentSessionKey, toHash(revoked));
+        commands.expire(currentSessionKey, ttlSeconds(revoked.expiresAt()));
+        commands.hset(nextSessionKey, toHash(nextSession));
+        commands.expire(nextSessionKey, ttlSeconds(nextSession.expiresAt()));
+        commands.set(activeKey, nextSession.tokenId());
+        commands.expire(activeKey, ttlSeconds(nextSession.expiresAt()));
+        TransactionResult result = commands.exec();
+        if (result != null) {
+            return true;
+        }
+        return null;
+    }
+
+    private Map<String, String> toHash(RefreshTokenSession session) {
         Map<String, String> values = new HashMap<>();
         values.put("tokenId", session.tokenId());
         values.put("userId", session.userId());
@@ -163,7 +189,7 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
         values.put("revokedAt", session.revokedAt() == null ? "" : session.revokedAt().toString());
         values.put("revokedReason", session.revokedReason() == null ? "" : session.revokedReason());
         return values;
-      }
+    }
 
     private RefreshTokenSession fromHash(Map<String, String> values) {
         return new RefreshTokenSession(

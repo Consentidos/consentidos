@@ -8,7 +8,6 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 @Getter
 @Validated
@@ -31,6 +30,6 @@ public class GoogleAuthProperties {
             .filter(Objects::nonNull)
             .map(String::trim)
             .filter(value -> !value.isBlank())
-            .collect(Collectors.toList());
+            .toList();
     }
 }
