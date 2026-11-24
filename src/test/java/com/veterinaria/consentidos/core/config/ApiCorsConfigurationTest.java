@@ -1,0 +1,75 @@
+package com.veterinaria.consentidos.core.config;
+
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class ApiCorsConfigurationTest {
+
+    private static final String ALLOWED = "https://app.example.com";
+    private static final String OTHER = "https://evil.example";
+
+    @Nested
+    @SpringBootTest(properties = "cors.allowed-origins=" + ALLOWED)
+    @AutoConfigureMockMvc
+    @TestPropertySource(locations = "file:src/main/resources/application.properties")
+    class WithAnAllowedOrigin {
+
+        @Autowired
+        private MockMvc mockMvc;
+
+        @Test
+        void preflightFromTheAllowedOriginIsAccepted() throws Exception {
+            mockMvc.perform(options("/api/health")
+                    .header("Origin", ALLOWED)
+                    .header("Access-Control-Request-Method", "GET")
+                    .header("Access-Control-Request-Headers", "Authorization, X-Device-Id"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        }
+
+        @Test
+        void preflightFromAnotherOriginIsRejected() throws Exception {
+            mockMvc.perform(options("/api/health")
+                    .header("Origin", OTHER)
+                    .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
+
+        @Test
+        void actualRequestExposesTheCorrelationIdWithoutCredentials() throws Exception {
+            mockMvc.perform(get("/api/health").header("Origin", ALLOWED))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
+                .andExpect(header().string("Access-Control-Expose-Headers", "X-Correlation-ID"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        }
+    }
+
+    @Nested
+    @SpringBootTest(properties = "cors.allowed-origins=")
+    @AutoConfigureMockMvc
+    @TestPropertySource(locations = "file:src/main/resources/application.properties")
+    class WithoutOrigins {
+
+        @Autowired
+        private MockMvc mockMvc;
+
+        @Test
+        void sendsNoCorsHeaders() throws Exception {
+            mockMvc.perform(get("/api/health").header("Origin", ALLOWED))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
+    }
+}
