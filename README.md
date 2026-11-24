@@ -48,6 +48,19 @@ This project includes comprehensive testing capabilities with coverage reporting
 ./gradlew test --tests "*Helper*"
 ```
 
+#### Running tests without a local Java ("Pruebas sin Java local")
+
+Any Gradle task can run inside a JDK 17 container; the named volume caches dependencies between runs:
+
+```shell
+docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle -w /app \
+  eclipse-temurin:17-jdk sh ./gradlew test --no-daemon
+
+# Same for the coverage gate
+docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle -w /app \
+  eclipse-temurin:17-jdk sh ./gradlew fullCoverageCheck --no-daemon
+```
+
 #### Test with Coverage Report
 
 ```shell
