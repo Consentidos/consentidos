@@ -1,5 +1,5 @@
 -- Manual seed script for auth admin user (PostgreSQL)
--- Usage: run manually in dev/test after Flyway migrations.
+-- Usage: run manually in dev/test after applying the consentidos-migrations repository.
 -- Replace placeholders before execution.
 
 DO $$
