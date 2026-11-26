@@ -193,6 +193,9 @@ For more detailed information about testing workflows, see [QUALITY_GUIDE.md](QU
 | Document identifier | `DocumentIdentifier` (`document_identifiers`) | Catalog entry with a unique type and its issuing country. |
 | Auth user | `AuthUser` (`auth_users`) | The account of a person (one per person) linked to a unique Google identity. |
 | Refresh token session | `RefreshTokenSession` | A refresh token issued to an auth user. Only the latest one is active; rotating it revokes the previous one, and only one concurrent rotation can win. |
+| Active session link | `activeTokenByUserId` / `refresh:active-user:{userId}` | The pointer from a user to the refresh token that is currently valid. It is removed only if it still points to the session being revoked, and it never reports a revoked or expired session. |
+| Client address | `request.getRemoteAddr()` | The caller's IP used for the login lockout. `X-Forwarded-For` counts only when `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` lists the proxies in front of the backend. |
+| Profile | `SPRING_PROFILES_ACTIVE` | Required execution mode: `local` (H2 and in-memory adapters) or `dev`/deployed (PostgreSQL and Redis). There is no default. |
 | Login attempt | `LoginAttemptState`, `LoginAttemptPolicy` | Failed logins counted per user and device within a window; reaching the maximum blocks further attempts for the lockout period. |
 | Allowed origin | `AllowedOrigins` | An exact `http(s)://host[:port]` origin accepted for cross-origin browser calls, read from `CORS_ALLOWED_ORIGINS`. Wildcards are rejected. |
 | Health status | `GET /api/health` | The global availability of the backend: only `{"status":"UP"}` or `{"status":"DOWN"}`, without component details. |
