@@ -68,8 +68,11 @@ Dependency flow:
 - `GoogleIdentity`
 - `RefreshTokenSession`
 - `TokenPair`
-- `LoginAttemptState`
+- `LoginAttemptKey`
+- `LoginAttemptDecision`
 - `LoginAttemptPolicy`
+- `LoginAttemptPolicies`
+- `LoginTemporarilyBlockedException`
 - Ports:
   - `AuthUserRepository`
   - `GoogleIdentityVerifier`
@@ -104,13 +107,17 @@ startup without it.
 ## Authentication flow
 
 ### Login
-1. Client sends a Google `id_token` and `X-Device-Id`
-2. `GoogleIdentityVerifier` validates the token and checks allowed Google domains
-3. The user is looked up in PostgreSQL or the local in-memory store
-4. The previous active session for that user is revoked
-5. Access and refresh JWTs are generated
-6. The refresh session is stored in Redis or memory with TTL
-7. Login attempts are cleared on success
+1. Client sends a Google `id_token` (`X-Device-Id` is ignored)
+2. An attempt is reserved for the client address; if the address is blocked the login answers `429`
+3. `GoogleIdentityVerifier` validates the token and checks allowed Google domains; an invalid token keeps the reserved attempt
+4. A valid token gives the address attempt back and reserves one for the Google account (`429` if blocked)
+5. The user is looked up in PostgreSQL or the local in-memory store; a missing user keeps the account attempt
+6. The previous active session for that user is revoked
+7. Access and refresh JWTs are generated
+8. The refresh session is stored in Redis or memory with TTL
+9. The account counter is cleared on success; the address counter is never cleared
+
+A blocked login answers `429 Too Many Requests` with `Retry-After` (whole seconds until the block ends).
 
 ### Refresh
 1. Client sends a refresh token
@@ -143,7 +150,7 @@ Used to configure allowed Google client IDs and allowed Google domains.
 Used to configure Lettuce Redis connectivity for non-local profiles.
 
 ### `auth.login-attempts`
-Used to configure login throttling and lockout behavior.
+Used to configure login throttling and lockout behavior: `max-attempts` (per Google account, default 3), `address-max-attempts` (per client address, default 20), `window-seconds` (120) and `lockout-seconds` (900).
 
 ### `auth.token`
 Used to configure:

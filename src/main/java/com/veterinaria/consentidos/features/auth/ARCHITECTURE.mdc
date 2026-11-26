@@ -47,7 +47,8 @@ Current endpoints:
 
 Notes:
 - `AuthController` maps request DTOs to application commands
-- Login reads `X-Device-Id` and request metadata for login attempt tracking
+- Login uses only the connection address for attempt tracking; `X-Device-Id` and `User-Agent` are not read
+- A blocked login is translated to `429` with `Retry-After` by the global error handler
 - `AuthController` returns DTOs directly; cross-cutting response wrapping is handled by global middleware
 
 ### 2) application
@@ -75,12 +76,13 @@ Behavior:
 - `LoginWithGoogleUseCase`
   - verifies a Google `id_token`
   - checks the configured Google domain allow-list
-  - applies login throttling and lockout state through `LoginAttemptRepository`
+  - reserves an attempt per client address and per Google account through `LoginAttemptRepository.acquire`, and throws `LoginTemporarilyBlockedException` when blocked
+  - gives the address attempt back (`release`) once the token is valid
   - finds an active pre-registered/user-row by Google subject
   - revokes the previous active session for that user
   - creates access and refresh JWTs
   - persists refresh session state
-  - clears login-attempt state on success
+  - clears the account counter (never the address counter) on success
 - `RefreshSessionUseCase`
   - parses and validates the refresh token
   - checks token session state
@@ -104,8 +106,11 @@ Current entities:
 - `domain/entity/GoogleIdentity`
 - `domain/entity/RefreshTokenSession`
 - `domain/entity/TokenPair`
-- `domain/entity/LoginAttemptState`
+- `domain/entity/LoginAttemptKey`
+- `domain/entity/LoginAttemptDecision`
 - `domain/entity/LoginAttemptPolicy`
+- `domain/entity/LoginAttemptPolicies`
+- `domain/exception/LoginTemporarilyBlockedException`
 
 Current repository/service ports:
 - `domain/repository/AuthUserRepository`
@@ -119,7 +124,8 @@ Domain model notes:
 - The canonical user identifier is now a UUID string (`userId`)
 - `RefreshTokenSession` tracks refresh token lifecycle and revocation state
 - `TokenPair` models issued access/refresh token output
-- `LoginAttemptState` tracks throttling state, window start, lockout, and metadata for login attempts
+- `LoginAttemptKey` is built only from a hashed client address or a Google subject, never from client-declared data
+- `LoginAttemptDecision` is `Allowed` or `Blocked(retryAfter)`
 
 ### 4) infrastructure
 Path: `infrastructure/config`, `infrastructure/persistence/*`
@@ -173,9 +179,9 @@ Current persistence substructure:
 - Revocation updates `revokedAt` and `revokedReason`
 
 #### `RedisLoginAttemptRepositoryAdapter`
-- Stores login-attempt counters and lockout metadata in Redis with TTL
-- Tracks attempts, window start, last attempt, device id, and hashed request metadata
-- Supports save, lookup, and clear
+- Stores one hash per key (`attempts`, `blocked`) in Redis; the TTL is the window while counting and the lockout once blocked
+- `acquire` and `release` are one Lua script each, so they are indivisible and need no retries
+- Expired keys disappear by TTL; nothing deletes stale state by hand
 
 #### `InMemoryAuthUserRepositoryAdapter`
 - Loads pre-registered users from `PreRegisteredUsersProperties`
