@@ -48,11 +48,11 @@ class ApiCorsConfigurationTest {
         }
 
         @Test
-        void actualRequestExposesTheCorrelationIdWithoutCredentials() throws Exception {
+        void actualRequestExposesTheCorrelationIdAndRetryAfterWithoutCredentials() throws Exception {
             mockMvc.perform(get("/api/health").header("Origin", ALLOWED))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
-                .andExpect(header().string("Access-Control-Expose-Headers", "X-Correlation-ID"))
+                .andExpect(header().string("Access-Control-Expose-Headers", "X-Correlation-ID, Retry-After"))
                 .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
         }
     }

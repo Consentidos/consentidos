@@ -32,7 +32,7 @@ public class ApiCorsConfiguration {
         cors.setAllowedOrigins(allowedOrigins.values());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Device-Id", "X-Correlation-ID"));
-        cors.setExposedHeaders(List.of("X-Correlation-ID"));
+        cors.setExposedHeaders(List.of("X-Correlation-ID", "Retry-After"));
         cors.setAllowCredentials(false);
         return cors;
     }
