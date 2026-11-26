@@ -2,6 +2,9 @@ package com.veterinaria.consentidos.features.auth.infrastructure.config;
 
 import org.junit.jupiter.api.Test;
 
+import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
+
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,11 +60,23 @@ class AuthConfigurationPropertiesTest {
 
     @Test
     void loginAttemptPropertiesShouldApplySafeDefaults() {
-        AuthLoginAttemptProperties properties = new AuthLoginAttemptProperties(0, -1, 0);
+        AuthLoginAttemptProperties properties = new AuthLoginAttemptProperties(0, -1, 0, 0);
 
         assertEquals(3, properties.getMaxAttempts());
         assertEquals(120L, properties.getWindowSeconds());
         assertEquals(900L, properties.getLockoutSeconds());
+        assertEquals(20, properties.getAddressMaxAttempts());
+    }
+
+    @Test
+    void loginAttemptPoliciesShouldUseTheAddressThresholdForAddressesAndTheOtherForAccounts() {
+        LoginAttemptPolicies policies = new LoginAttemptPolicyConfiguration()
+            .loginAttemptPolicies(new AuthLoginAttemptProperties(3, 120, 900, 20));
+
+        assertEquals(20, policies.address().maxAttempts());
+        assertEquals(3, policies.account().maxAttempts());
+        assertEquals(Duration.ofSeconds(120), policies.address().window());
+        assertEquals(Duration.ofSeconds(900), policies.account().lockout());
     }
 }
 
