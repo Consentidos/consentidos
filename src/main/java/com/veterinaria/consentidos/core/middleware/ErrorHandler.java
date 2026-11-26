@@ -4,6 +4,8 @@ import com.veterinaria.consentidos.features.person.domain.exception.PersonAlread
 import com.veterinaria.consentidos.features.person.domain.exception.PersonNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -112,36 +114,44 @@ public class ErrorHandler {
     }
     
     /**
-     * Handles runtime exceptions
+     * Handles a missing or unparseable request body
      */
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<Map<String, Object>> handleRuntimeException(
-            RuntimeException ex, WebRequest request) {
-        
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadableBody(
+            HttpMessageNotReadableException ex, WebRequest request) {
+
         Map<String, Object> response = createErrorResponse(
-            HttpStatus.INTERNAL_SERVER_ERROR,
-            "Internal Server Error",
-            "An unexpected error occurred",
+            HttpStatus.BAD_REQUEST,
+            "Malformed Request",
+            "Request body is missing or unreadable",
             request
         );
-        
-        return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+
+        return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
     }
-    
+
     /**
-     * Handles all other exceptions
+     * Handles all other exceptions. Spring MVC exceptions that declare their own status
+     * (unknown route, unsupported method, missing header...) keep it; the rest are 500.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGenericException(
             Exception ex, WebRequest request) {
-        
+
+        if (ex instanceof ErrorResponse errorResponse) {
+            HttpStatus status = HttpStatus.valueOf(errorResponse.getStatusCode().value());
+            Map<String, Object> response = createErrorResponse(
+                status, status.getReasonPhrase(), status.getReasonPhrase(), request);
+            return new ResponseEntity<>(response, status);
+        }
+
         Map<String, Object> response = createErrorResponse(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "Internal Server Error",
             "An unexpected error occurred",
             request
         );
-        
+
         return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
     }
     
