@@ -195,8 +195,8 @@ Current persistence substructure:
 - Revocation updates `revokedAt` and `revokedReason`
 
 #### `InMemoryLoginAttemptRepositoryAdapter`
-- Stores login-attempt state in memory for the `local` profile
-- Supports save, lookup, and clear
+- Stores login-attempt counters in memory for the `local` profile
+- `acquire` and `release` run inside `ConcurrentHashMap.compute`, one writer per key
 
 #### `JwtTokenServiceAdapter`
 - Creates RSA-signed JWT access tokens and refresh tokens
