@@ -182,3 +182,18 @@ For more detailed information about testing workflows, see [QUALITY_GUIDE.md](QU
 - **Reports Generated**: HTML (human-readable) and XML (CI/CD)
 - **Coverage Types**: Line, Branch, Method, and Class coverage
 - **Exclusions**: Application main class and configuration classes
+
+## Glossary
+
+| Term | Code | Meaning |
+|------|------|---------|
+| Person | `Person` (`persons`) | An individual registered by the clinic: names, surnames, sex, birth date and city. |
+| Document type | `DocumentType` (`document_types`) | Catalog entry with a unique code (`CI`, `RUC`, `PASAPORTE`) and a description. |
+| Person document | `person_documents` | An identity document of a person. A person has at most one active document; registering a new one deactivates the previous ones. |
+| Document identifier | `DocumentIdentifier` (`document_identifiers`) | Catalog entry with a unique type and its issuing country. |
+| Auth user | `AuthUser` (`auth_users`) | The account of a person (one per person) linked to a unique Google identity. |
+| Refresh token session | `RefreshTokenSession` | A refresh token issued to an auth user. Only the latest one is active; rotating it revokes the previous one, and only one concurrent rotation can win. |
+| Login attempt | `LoginAttemptState`, `LoginAttemptPolicy` | Failed logins counted per user and device within a window; reaching the maximum blocks further attempts for the lockout period. |
+| Allowed origin | `AllowedOrigins` | An exact `http(s)://host[:port]` origin accepted for cross-origin browser calls, read from `CORS_ALLOWED_ORIGINS`. Wildcards are rejected. |
+| Health status | `GET /api/health` | The global availability of the backend: only `{"status":"UP"}` or `{"status":"DOWN"}`, without component details. |
+| Correlation ID | `X-Correlation-ID` | Identifier of a request, taken from the request header or generated, and returned in the response for tracing. |
