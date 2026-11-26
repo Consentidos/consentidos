@@ -2,6 +2,8 @@ package com.veterinaria.consentidos.core.middleware;
 
 import com.veterinaria.consentidos.features.person.domain.exception.PersonAlreadyExistsException;
 import com.veterinaria.consentidos.features.person.domain.exception.PersonNotFoundException;
+import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -113,6 +115,25 @@ public class ErrorHandler {
         return new ResponseEntity<>(response, HttpStatus.UNAUTHORIZED);
     }
     
+    /**
+     * Handles a login blocked by the attempt limit: 429 and how long to wait
+     */
+    @ExceptionHandler(LoginTemporarilyBlockedException.class)
+    public ResponseEntity<Map<String, Object>> handleLoginTemporarilyBlocked(
+            LoginTemporarilyBlockedException ex, WebRequest request) {
+
+        Map<String, Object> response = createErrorResponse(
+            HttpStatus.TOO_MANY_REQUESTS,
+            "Too Many Requests",
+            ex.getMessage(),
+            request
+        );
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()))
+            .body(response);
+    }
+
     /**
      * Handles a missing or unparseable request body
      */

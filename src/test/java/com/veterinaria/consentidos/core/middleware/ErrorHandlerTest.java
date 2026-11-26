@@ -16,6 +16,9 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
+
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -172,6 +175,24 @@ class ErrorHandlerTest {
         assertEquals("Not Found", body.get("error"));
         assertEquals("Not Found", body.get("message"));
         assertEquals("/api/no-existe", body.get("path"));
+    }
+
+    @Test
+    @DisplayName("Should answer too many requests with Retry-After when the login is blocked")
+    void testHandleLoginTemporarilyBlocked() {
+        LoginTemporarilyBlockedException exception = new LoginTemporarilyBlockedException(Duration.ofMillis(897_200));
+        when(webRequest.getDescription(false)).thenReturn("uri=/api/auth/login");
+
+        ResponseEntity<Map<String, Object>> response = errorHandler.handleLoginTemporarilyBlocked(exception, webRequest);
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, response.getStatusCode());
+        assertEquals("898", response.getHeaders().getFirst("Retry-After"));
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertEquals(429, body.get("status"));
+        assertEquals("Too Many Requests", body.get("error"));
+        assertEquals("Login temporarily blocked", body.get("message"));
+        assertEquals("/api/auth/login", body.get("path"));
     }
 
     @Test
