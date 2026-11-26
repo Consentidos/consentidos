@@ -3,9 +3,6 @@ package com.veterinaria.consentidos.features.auth.domain.repository;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptDecision;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
-import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptState;
-
-import java.util.Optional;
 
 public interface LoginAttemptRepository {
 
@@ -19,17 +16,4 @@ public interface LoginAttemptRepository {
 	void release(LoginAttemptKey key);
 
 	void clear(LoginAttemptKey key);
-
-	Optional<LoginAttemptState> findByKey(String key);
-
-	void registerFailure(
-		String key,
-		String userHint,
-		String deviceId,
-		String clientIp,
-		String userAgent,
-		LoginAttemptPolicy policy
-	);
-
-	void clear(String key);
 }

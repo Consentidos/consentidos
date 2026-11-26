@@ -27,6 +27,6 @@ class RedisLoginAttemptRepositoryAdapterTest extends LoginAttemptRepositoryContr
 
     @Override
     protected LoginAttemptRepository newRepository() {
-        return new RedisLoginAttemptRepositoryAdapter(redis.client, redis.connection, redis.properties);
+        return new RedisLoginAttemptRepositoryAdapter(redis.connection, redis.properties);
     }
 }

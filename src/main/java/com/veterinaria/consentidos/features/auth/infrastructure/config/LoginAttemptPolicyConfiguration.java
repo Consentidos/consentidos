@@ -11,15 +11,6 @@ import java.time.Duration;
 public class LoginAttemptPolicyConfiguration {
 
     @Bean
-    public LoginAttemptPolicy loginAttemptPolicy(AuthLoginAttemptProperties properties) {
-        return new LoginAttemptPolicy(
-            properties.getMaxAttempts(),
-            Duration.ofSeconds(properties.getWindowSeconds()),
-            Duration.ofSeconds(properties.getLockoutSeconds())
-        );
-    }
-
-    @Bean
     public LoginAttemptPolicies loginAttemptPolicies(AuthLoginAttemptProperties properties) {
         Duration window = Duration.ofSeconds(properties.getWindowSeconds());
         Duration lockout = Duration.ofSeconds(properties.getLockoutSeconds());
