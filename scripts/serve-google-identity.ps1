@@ -51,7 +51,7 @@ Write-Host "Sirviendo archivos desde $generatedDir en http://localhost:$Port/goo
 Write-Host 'Presiona Ctrl + C para detener el servidor.'
 Push-Location $generatedDir
 try {
-    python -m http.server $Port
+    python -m http.server $Port --bind 127.0.0.1
 } finally {
     Pop-Location
 }
