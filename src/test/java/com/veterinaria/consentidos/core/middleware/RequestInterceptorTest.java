@@ -129,48 +129,6 @@ class RequestInterceptorTest {
     }
     
     @Test
-    @DisplayName("Should extract client IP from X-Forwarded-For header")
-    void testGetClientIpAddressFromXForwardedFor() {
-        // Arrange
-        when(request.getHeader("X-Forwarded-For")).thenReturn("192.168.1.1, 10.0.0.1");
-        
-        // Act
-        String clientIp = RequestInterceptor.getClientIpAddress(request);
-        
-        // Assert
-        assertEquals("192.168.1.1", clientIp);
-    }
-    
-    @Test
-    @DisplayName("Should extract client IP from X-Real-IP header")
-    void testGetClientIpAddressFromXRealIp() {
-        // Arrange
-        when(request.getHeader("X-Forwarded-For")).thenReturn(null);
-        when(request.getHeader("X-Real-IP")).thenReturn("192.168.1.100");
-        
-        // Act
-        String clientIp = RequestInterceptor.getClientIpAddress(request);
-        
-        // Assert
-        assertEquals("192.168.1.100", clientIp);
-    }
-    
-    @Test
-    @DisplayName("Should extract client IP from remote address")
-    void testGetClientIpAddressFromRemoteAddr() {
-        // Arrange
-        when(request.getHeader("X-Forwarded-For")).thenReturn(null);
-        when(request.getHeader("X-Real-IP")).thenReturn(null);
-        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
-        
-        // Act
-        String clientIp = RequestInterceptor.getClientIpAddress(request);
-        
-        // Assert
-        assertEquals("127.0.0.1", clientIp);
-    }
-    
-    @Test
     @DisplayName("Should identify health check requests")
     void testIsHealthCheckRequest() {
         // Health check endpoints

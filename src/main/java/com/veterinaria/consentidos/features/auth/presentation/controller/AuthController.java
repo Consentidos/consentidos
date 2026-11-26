@@ -80,11 +80,9 @@ public class AuthController {
 		return deviceId == null || deviceId.isBlank() ? "unknown-device" : deviceId;
 	}
 
+	// The container resolves this address; forwarded headers count only for proxies the
+	// deployment lists as trusted (server.tomcat.remoteip.internal-proxies).
 	private String extractClientIp(HttpServletRequest request) {
-		String forwardedFor = request.getHeader("X-Forwarded-For");
-		if (forwardedFor != null && !forwardedFor.isBlank()) {
-			return forwardedFor.split(",")[0].trim();
-		}
 		String clientIp = request.getRemoteAddr();
 		return clientIp == null || clientIp.isBlank() ? "unknown-ip" : clientIp;
 	}

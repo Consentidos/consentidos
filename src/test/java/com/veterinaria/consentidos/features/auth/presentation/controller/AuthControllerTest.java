@@ -105,7 +105,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void loginShouldNormalizeDeviceAndPreferForwardedIp() throws Exception {
+    void loginShouldNormalizeDeviceAndUseTheConnectionAddressIgnoringForwardedHeaders() throws Exception {
         TokenPair pair = new TokenPair(
             "access",
             "refresh",
@@ -118,6 +118,7 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/login")
                 .header("X-Forwarded-For", "10.0.0.1, 192.168.1.1")
+                .header("X-Real-IP", "10.0.0.2")
                 .header("User-Agent", "JUnit")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new LoginBody("token"))))
@@ -126,7 +127,7 @@ class AuthControllerTest {
         ArgumentCaptor<LoginWithGoogleCommand> captor = ArgumentCaptor.forClass(LoginWithGoogleCommand.class);
         verify(loginWithGoogleUseCase).execute(captor.capture());
         assertEquals("unknown-device", captor.getValue().deviceId());
-        assertEquals("10.0.0.1", captor.getValue().clientIp());
+        assertEquals("127.0.0.1", captor.getValue().clientIp());
         assertEquals("JUnit", captor.getValue().userAgent());
     }
 
