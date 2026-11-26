@@ -50,16 +50,23 @@ This project includes comprehensive testing capabilities with coverage reporting
 
 #### Running tests without a local Java ("Pruebas sin Java local")
 
-Any Gradle task can run inside a JDK 17 container; the named volume caches dependencies between runs:
+Any Gradle task can run inside a JDK 17 container; the named volume caches dependencies between runs.
+The Redis adapter tests start a Redis container with Testcontainers, so the JDK container needs the
+Docker socket. `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` is for Docker Desktop; on Linux
+use the Docker bridge gateway (usually `172.17.0.1`):
 
 ```shell
-docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle -w /app \
-  eclipse-temurin:17-jdk sh ./gradlew test --no-daemon
+docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle \
+  -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -w /app eclipse-temurin:17-jdk sh ./gradlew test --no-daemon
 
 # Same for the coverage gate
-docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle -w /app \
-  eclipse-temurin:17-jdk sh ./gradlew fullCoverageCheck --no-daemon
+docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle \
+  -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -w /app eclipse-temurin:17-jdk sh ./gradlew fullCoverageCheck --no-daemon
 ```
+
+Without Docker the Redis tests are skipped and `fullCoverageCheck` falls below its 80% minimum.
 
 #### Test with Coverage Report
 

@@ -173,10 +173,10 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
         commands.set(activeKey, nextSession.tokenId());
         commands.expire(activeKey, ttlSeconds(nextSession.expiresAt()));
         TransactionResult result = commands.exec();
-        if (result != null) {
-            return true;
+        if (result.wasDiscarded()) {
+            return null;
         }
-        return null;
+        return true;
     }
 
     private Map<String, String> toHash(RefreshTokenSession session) {

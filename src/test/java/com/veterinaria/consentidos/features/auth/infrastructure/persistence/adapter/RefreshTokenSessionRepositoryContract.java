@@ -1,0 +1,169 @@
+package com.veterinaria.consentidos.features.auth.infrastructure.persistence.adapter;
+
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Behavior every {@link RefreshTokenSessionRepository} adapter must honor.
+ */
+abstract class RefreshTokenSessionRepositoryContract {
+
+    protected abstract RefreshTokenSessionRepository newRepository();
+
+    private static RefreshTokenSession session(String tokenId, long expiresInSeconds) {
+        return new RefreshTokenSession(
+            tokenId, "user-1", "session-1", Instant.now().plusSeconds(expiresInSeconds), Instant.now(), null, null
+        );
+    }
+
+    @Test
+    void shouldSaveFindAndRevokeSession() {
+        RefreshTokenSessionRepository repository = newRepository();
+        RefreshTokenSession saved = session("token-1", 300);
+
+        repository.save(saved);
+
+        RefreshTokenSession found = repository.findByTokenId("token-1").orElseThrow();
+        assertEquals("user-1", found.userId());
+        assertEquals("session-1", found.sessionId());
+        assertEquals(saved.expiresAt().getEpochSecond(), found.expiresAt().getEpochSecond());
+        assertFalse(found.isRevoked());
+        assertTrue(repository.findActiveByUserId("user-1").isPresent());
+
+        repository.revoke("token-1", "logout");
+
+        RefreshTokenSession revoked = repository.findByTokenId("token-1").orElseThrow();
+        assertNotNull(revoked.revokedAt());
+        assertEquals("logout", revoked.revokedReason());
+        assertTrue(repository.findActiveByUserId("user-1").isEmpty());
+    }
+
+    @Test
+    void unknownTokenAndUserShouldNotBeFound() {
+        RefreshTokenSessionRepository repository = newRepository();
+
+        assertTrue(repository.findByTokenId("missing").isEmpty());
+        assertTrue(repository.findActiveByUserId("nobody").isEmpty());
+    }
+
+    @Test
+    void revokingAnUnknownTokenShouldChangeNothing() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        repository.revoke("missing", "logout");
+
+        assertEquals("token-1", repository.findActiveByUserId("user-1").orElseThrow().tokenId());
+    }
+
+    @Test
+    void revokingANonActiveTokenShouldKeepTheActiveOne() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-old", 300));
+        repository.save(session("token-new", 300));
+
+        repository.revoke("token-old", "cleanup");
+
+        assertTrue(repository.findByTokenId("token-old").orElseThrow().isRevoked());
+        assertEquals("token-new", repository.findActiveByUserId("user-1").orElseThrow().tokenId());
+    }
+
+    @Test
+    void revokeByUserIdShouldRevokeTheActiveSession() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        repository.revokeByUserId("user-1", "admin");
+
+        assertEquals("admin", repository.findByTokenId("token-1").orElseThrow().revokedReason());
+        assertTrue(repository.findActiveByUserId("user-1").isEmpty());
+    }
+
+    @Test
+    void rotateIfActiveShouldRotateAndSwitchActiveToken() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        boolean rotated = repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated");
+
+        assertTrue(rotated);
+        assertEquals("token-2", repository.findActiveByUserId("user-1").orElseThrow().tokenId());
+        RefreshTokenSession previous = repository.findByTokenId("token-1").orElseThrow();
+        assertTrue(previous.isRevoked());
+        assertEquals("rotated", previous.revokedReason());
+    }
+
+    @Test
+    void rotateIfActiveShouldFailWhenTokenIsNotActive() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+        repository.save(session("token-9", 300));
+
+        boolean rotated = repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated");
+
+        assertFalse(rotated);
+        assertTrue(repository.findByTokenId("token-2").isEmpty());
+    }
+
+    @Test
+    void rotateIfActiveShouldAllowSingleWinnerUnderConcurrency() throws Exception {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        CountDownLatch latch = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Callable<Boolean>> jobs = new ArrayList<>();
+            for (String next : List.of("token-2", "token-3")) {
+                jobs.add(() -> {
+                    latch.await();
+                    return repository.rotateIfActive("user-1", "token-1", session(next, 600), "rotated");
+                });
+            }
+
+            List<Future<Boolean>> results = new ArrayList<>();
+            for (Callable<Boolean> job : jobs) {
+                results.add(executor.submit(job));
+            }
+            latch.countDown();
+
+            int winners = 0;
+            for (Future<Boolean> result : results) {
+                if (result.get()) {
+                    winners++;
+                }
+            }
+
+            assertEquals(1, winners);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void rotateIfActiveShouldFailForRevokedOrExpiredCurrentToken() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(new RefreshTokenSession(
+            "token-exp", "user-1", "session-1", Instant.now().minusSeconds(1), Instant.now().minusSeconds(120), null, null
+        ));
+
+        assertFalse(repository.rotateIfActive("user-1", "token-exp", session("token-next", 600), "rotated"));
+
+        repository.save(session("token-valid", 300));
+        repository.revoke("token-valid", "logout");
+
+        assertFalse(repository.rotateIfActive("user-1", "token-valid", session("token-next-2", 600), "rotated"));
+    }
+}

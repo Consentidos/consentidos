@@ -99,7 +99,7 @@ public class RedisLoginAttemptRepositoryAdapter extends AbstractLoginAttemptRepo
         commands.hset(context.storageKey(), toStorageMap(nextState));
         commands.expire(context.storageKey(), ttlSeconds(nextState.expiresAt()));
         TransactionResult txResult = commands.exec();
-        return txResult != null;
+        return !txResult.wasDiscarded();
     }
 
     private Optional<LoginAttemptState> loadCurrentState(
