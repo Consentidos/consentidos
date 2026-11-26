@@ -1,0 +1,65 @@
+package com.veterinaria.consentidos.features.auth.infrastructure.persistence.adapter;
+
+import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
+import com.veterinaria.consentidos.features.auth.domain.entity.GoogleIdentity;
+import com.veterinaria.consentidos.features.auth.infrastructure.config.GoogleAuthProperties;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class GoogleIdentityVerifierAdapterTest {
+
+    private final GoogleIdentityVerifierAdapter adapter = new GoogleIdentityVerifierAdapter(
+        new GoogleAuthProperties(List.of("client-1"), List.of("gmail.com"))
+    );
+
+    private static GoogleIdToken.Payload payload(String email, Boolean emailVerified) {
+        GoogleIdToken.Payload payload = new GoogleIdToken.Payload();
+        payload.setSubject("sub-1");
+        payload.setEmail(email);
+        payload.setEmailVerified(emailVerified);
+        payload.setIssuer("https://accounts.google.com");
+        payload.setAudience("client-1");
+        payload.set("name", "User");
+        return payload;
+    }
+
+    @Test
+    void shouldBuildTheIdentityOfAVerifiedAllowedAccount() {
+        GoogleIdentity identity = adapter.toIdentity(payload("user@gmail.com", true));
+
+        assertEquals("sub-1", identity.sub());
+        assertEquals("user@gmail.com", identity.email());
+        assertEquals("User", identity.name());
+        assertEquals("client-1", identity.audience());
+    }
+
+    @Test
+    void shouldRejectAnUnverifiedEmail() {
+        SecurityException error = assertThrows(
+            SecurityException.class, () -> adapter.toIdentity(payload("user@gmail.com", false))
+        );
+
+        assertEquals("Google account email is not verified", error.getMessage());
+    }
+
+    @Test
+    void shouldRejectAMissingEmailVerifiedClaim() {
+        assertThrows(SecurityException.class, () -> adapter.toIdentity(payload("user@gmail.com", null)));
+    }
+
+    @Test
+    void shouldRejectADomainThatIsNotAllowed() {
+        assertThrows(SecurityException.class, () -> adapter.toIdentity(payload("user@other.com", true)));
+    }
+
+    @Test
+    void shouldTreatATextThatIsNotAJwtAsAnInvalidToken() {
+        SecurityException error = assertThrows(SecurityException.class, () -> adapter.verifyIdToken("invalido"));
+
+        assertEquals("Invalid Google id_token", error.getMessage());
+    }
+}

@@ -62,7 +62,7 @@ class LoginWithGoogleUseCaseTest {
 
     @Test
     void executeShouldFailWhenBlocked() {
-        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", true, "User", null, "issuer", "aud");
+        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud");
         Instant now = Instant.now();
         LoginAttemptState blocked = new LoginAttemptState(
             "sub-1:device-1", "sub-1", "device-1", "ip", "ua", 3,
@@ -100,7 +100,7 @@ class LoginWithGoogleUseCaseTest {
 
     @Test
     void executeShouldRegisterFailureWhenUserIsNotFound() {
-        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", true, "User", null, "issuer", "aud");
+        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud");
 
         when(loginAttemptRepository.findByKey("preauth:device-1:1.1.1.1")).thenReturn(Optional.empty());
         when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity);
@@ -124,7 +124,7 @@ class LoginWithGoogleUseCaseTest {
     @Test
     void executeShouldIssueTokensAndClearAttempts() {
         Instant now = Instant.now();
-        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", true, "User", null, "issuer", "aud");
+        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud");
         AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
 
         when(loginAttemptRepository.findByKey("preauth:device-1:1.1.1.1")).thenReturn(Optional.empty());

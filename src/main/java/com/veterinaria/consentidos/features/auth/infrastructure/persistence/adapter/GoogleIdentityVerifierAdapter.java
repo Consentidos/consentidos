@@ -34,26 +34,33 @@ public class GoogleIdentityVerifierAdapter implements GoogleIdentityVerifier {
                 throw new SecurityException("Invalid Google id_token");
             }
 
-            GoogleIdToken.Payload payload = token.getPayload();
-
-            if (!isDomainAllowed(payload.getHostedDomain(), payload.getEmail())) {
-                throw new SecurityException("Google account domain is not allowed");
-            }
-
-            return new GoogleIdentity(
-                payload.getSubject(),
-                payload.getEmail(),
-                Boolean.TRUE.equals(payload.getEmailVerified()),
-                (String) payload.get("name"),
-                (String) payload.get("picture"),
-                payload.getIssuer(),
-                payload.getAudienceAsList() != null && !payload.getAudienceAsList().isEmpty()
-                    ? payload.getAudienceAsList().get(0)
-                    : String.valueOf(payload.getAudience())
-            );
+            return toIdentity(token.getPayload());
+        } catch (IllegalArgumentException ex) {
+            // The parser rejects text that is not a JWT at all.
+            throw new SecurityException("Invalid Google id_token", ex);
         } catch (GeneralSecurityException | IOException ex) {
             throw new SecurityException("Failed to verify Google id_token", ex);
         }
+    }
+
+    GoogleIdentity toIdentity(GoogleIdToken.Payload payload) {
+        if (!Boolean.TRUE.equals(payload.getEmailVerified())) {
+            throw new SecurityException("Google account email is not verified");
+        }
+        if (!isDomainAllowed(payload.getHostedDomain(), payload.getEmail())) {
+            throw new SecurityException("Google account domain is not allowed");
+        }
+
+        return new GoogleIdentity(
+            payload.getSubject(),
+            payload.getEmail(),
+            (String) payload.get("name"),
+            (String) payload.get("picture"),
+            payload.getIssuer(),
+            payload.getAudienceAsList() != null && !payload.getAudienceAsList().isEmpty()
+                ? payload.getAudienceAsList().get(0)
+                : String.valueOf(payload.getAudience())
+        );
     }
 
     private boolean isDomainAllowed(String hostedDomain, String email) {
