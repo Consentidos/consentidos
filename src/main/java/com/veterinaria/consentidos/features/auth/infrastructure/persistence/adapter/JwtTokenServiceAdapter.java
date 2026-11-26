@@ -127,7 +127,7 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
             PKCS8EncodedKeySpec spec = new PKCS8EncodedKeySpec(decoded);
             return KeyFactory.getInstance("RSA").generatePrivate(spec);
         } catch (Exception ex) {
-            throw new IllegalStateException("Invalid private key configuration", ex);
+            throw new IllegalStateException("AUTH_TOKEN_PRIVATE_KEY_PEM is missing or not a PKCS#8 RSA private key", ex);
         }
     }
 
@@ -137,7 +137,7 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
             X509EncodedKeySpec spec = new X509EncodedKeySpec(decoded);
             return KeyFactory.getInstance("RSA").generatePublic(spec);
         } catch (Exception ex) {
-            throw new IllegalStateException("Invalid public key configuration", ex);
+            throw new IllegalStateException("AUTH_TOKEN_PUBLIC_KEY_PEM is missing or not an X.509 RSA public key", ex);
         }
     }
 

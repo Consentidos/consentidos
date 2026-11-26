@@ -20,7 +20,7 @@ public class AuthRedisConfiguration {
     @Bean
     public RedisClient redisClient(RedisAuthProperties properties) {
         if (properties.getHost() == null || properties.getHost().isBlank()) {
-            throw new IllegalStateException("Redis host is required for non-local profiles");
+            throw new IllegalStateException("AUTH_REDIS_HOST is required for non-local profiles");
         }
 
         RedisURI.Builder builder = RedisURI.Builder.redis(properties.getHost(), properties.getPort())

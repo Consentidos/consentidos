@@ -74,6 +74,34 @@ class JwtTokenServiceAdapterTest {
         assertThrows(IllegalStateException.class, adapter::initKeyCache);
     }
 
+    @Test
+    void missingPrivateKeyShouldNameItsVariable() throws Exception {
+        KeyPair keyPair = generateRsaKeyPair();
+        AuthTokenProperties properties = new AuthTokenProperties(
+            "issuer", "aud", 60, 120, "",
+            Base64.getEncoder().encodeToString(keyPair.getPublic().getEncoded())
+        );
+
+        IllegalStateException error = assertThrows(
+            IllegalStateException.class, new JwtTokenServiceAdapter(properties)::initKeyCache);
+
+        assertTrue(error.getMessage().contains("AUTH_TOKEN_PRIVATE_KEY_PEM"), error.getMessage());
+    }
+
+    @Test
+    void missingPublicKeyShouldNameItsVariable() throws Exception {
+        KeyPair keyPair = generateRsaKeyPair();
+        AuthTokenProperties properties = new AuthTokenProperties(
+            "issuer", "aud", 60, 120,
+            Base64.getEncoder().encodeToString(keyPair.getPrivate().getEncoded()), ""
+        );
+
+        IllegalStateException error = assertThrows(
+            IllegalStateException.class, new JwtTokenServiceAdapter(properties)::initKeyCache);
+
+        assertTrue(error.getMessage().contains("AUTH_TOKEN_PUBLIC_KEY_PEM"), error.getMessage());
+    }
+
     private AuthTokenProperties properties(String audience, KeyPair keyPair) {
         return new AuthTokenProperties(
             "consentidos-auth",
