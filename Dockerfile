@@ -32,6 +32,12 @@ RUN ./gradlew build --no-daemon -x test
 # Stage 2: Runtime - Lightweight image with JRE only
 FROM eclipse-temurin:17-jre
 
+# curl is what the HEALTHCHECK below (and the workspace compose) call; the base image is not
+# guaranteed to ship it
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 # Create non-root user for security
 RUN groupadd --system --gid 1001 spring \
     && useradd --system --uid 1001 --gid spring --no-create-home spring
