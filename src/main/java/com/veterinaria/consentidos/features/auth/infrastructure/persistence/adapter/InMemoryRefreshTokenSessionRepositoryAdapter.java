@@ -6,89 +6,100 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
+/**
+ * Local-profile store. A single monitor guards both maps, so the active-session link and the
+ * sessions it points to can never be observed or changed half way by another thread.
+ */
 @Component
 @Profile("local & !external-storage")
 public class InMemoryRefreshTokenSessionRepositoryAdapter implements RefreshTokenSessionRepository {
 
-    private final ConcurrentMap<String, RefreshTokenSession> sessions = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, String> activeTokenByUserId = new ConcurrentHashMap<>();
+    private final Object lock = new Object();
+    private final Map<String, RefreshTokenSession> sessions = new HashMap<>();
+    private final Map<String, String> activeTokenByUserId = new HashMap<>();
 
     @Override
     public void save(RefreshTokenSession session) {
-        sessions.put(session.tokenId(), session);
-        activeTokenByUserId.put(session.userId(), session.tokenId());
+        synchronized (lock) {
+            sessions.put(session.tokenId(), session);
+            activeTokenByUserId.put(session.userId(), session.tokenId());
+        }
     }
 
     @Override
     public Optional<RefreshTokenSession> findByTokenId(String tokenId) {
-        return Optional.ofNullable(sessions.get(tokenId));
+        synchronized (lock) {
+            return Optional.ofNullable(sessions.get(tokenId));
+        }
     }
 
     @Override
     public Optional<RefreshTokenSession> findActiveByUserId(String userId) {
-        String tokenId = activeTokenByUserId.get(userId);
-        if (tokenId == null) {
+        synchronized (lock) {
+            String tokenId = activeTokenByUserId.get(userId);
+            RefreshTokenSession session = tokenId == null ? null : sessions.get(tokenId);
+            if (session != null && isActive(session)) {
+                return Optional.of(session);
+            }
+            activeTokenByUserId.remove(userId);
             return Optional.empty();
         }
-        return findByTokenId(tokenId);
     }
 
     @Override
     public void revoke(String tokenId, String reason) {
-        sessions.computeIfPresent(tokenId, (key, old) -> new RefreshTokenSession(
-            old.tokenId(),
-            old.userId(),
-            old.sessionId(),
-            old.expiresAt(),
-            old.issuedAt(),
-            Instant.now(),
-            reason
-        ));
-
-        RefreshTokenSession session = sessions.get(tokenId);
-        if (session != null && tokenId.equals(activeTokenByUserId.get(session.userId()))) {
-            activeTokenByUserId.remove(session.userId());
+        synchronized (lock) {
+            RefreshTokenSession session = sessions.get(tokenId);
+            if (session == null) {
+                return;
+            }
+            sessions.put(tokenId, revoked(session, reason));
+            activeTokenByUserId.remove(session.userId(), tokenId);
         }
     }
 
     @Override
     public void revokeByUserId(String userId, String reason) {
-        String tokenId = activeTokenByUserId.get(userId);
-        if (tokenId != null) {
-            revoke(tokenId, reason);
+        synchronized (lock) {
+            String tokenId = activeTokenByUserId.get(userId);
+            if (tokenId != null) {
+                revoke(tokenId, reason);
+            }
         }
     }
 
     @Override
     public boolean rotateIfActive(String userId, String currentTokenId, RefreshTokenSession nextSession, String reason) {
-        synchronized (activeTokenByUserId) {
-            String activeTokenId = activeTokenByUserId.get(userId);
-            if (!currentTokenId.equals(activeTokenId)) {
-                return false;
-            }
-
+        synchronized (lock) {
             RefreshTokenSession current = sessions.get(currentTokenId);
-            if (current == null || current.isRevoked() || current.expiresAt().isBefore(Instant.now())) {
+            if (!currentTokenId.equals(activeTokenByUserId.get(userId)) || current == null || !isActive(current)) {
                 return false;
             }
 
-            sessions.computeIfPresent(currentTokenId, (key, session) -> new RefreshTokenSession(
-                session.tokenId(),
-                session.userId(),
-                session.sessionId(),
-                session.expiresAt(),
-                session.issuedAt(),
-                Instant.now(),
-                reason
-            ));
+            sessions.put(currentTokenId, revoked(current, reason));
             sessions.put(nextSession.tokenId(), nextSession);
             activeTokenByUserId.put(userId, nextSession.tokenId());
             return true;
         }
     }
-}
 
+    private static boolean isActive(RefreshTokenSession session) {
+        return !session.isRevoked() && !session.expiresAt().isBefore(Instant.now());
+    }
+
+    private static RefreshTokenSession revoked(RefreshTokenSession session, String reason) {
+        return new RefreshTokenSession(
+            session.tokenId(),
+            session.userId(),
+            session.sessionId(),
+            session.expiresAt(),
+            session.issuedAt(),
+            Instant.now(),
+            reason
+        );
+    }
+}
