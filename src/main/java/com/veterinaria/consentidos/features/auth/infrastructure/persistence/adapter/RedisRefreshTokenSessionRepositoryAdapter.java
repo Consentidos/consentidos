@@ -4,6 +4,7 @@ import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSessi
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.RedisAuthProperties;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.TransactionResult;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
@@ -22,6 +23,10 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 
     private static final String SESSION_PREFIX = "refresh:session:";
     private static final String ACTIVE_USER_PREFIX = "refresh:active-user:";
+
+    /** Deletes the key only while it still holds the given value, as one atomic server-side step. */
+    private static final String DELETE_IF_EQUALS_SCRIPT =
+        "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
     private final RedisClient redisClient;
     private final StatefulRedisConnection<String, String> connection;
@@ -67,7 +72,8 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
         if (tokenId == null || tokenId.isBlank()) {
             return Optional.empty();
         }
-        return findByTokenId(tokenId);
+        return findByTokenId(tokenId)
+            .filter(session -> !session.isRevoked() && !session.expiresAt().isBefore(Instant.now()));
     }
 
     @Override
@@ -89,15 +95,13 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
             reason
         );
 
-            String sessionKey = sessionKey(tokenId);
-            commands.hset(sessionKey, toHash(revoked));
+        String sessionKey = sessionKey(tokenId);
+        commands.hset(sessionKey, toHash(revoked));
         commands.expire(sessionKey, ttlSeconds(revoked.expiresAt()));
 
-        String activeKey = activeUserKey(revoked.userId());
-        String activeTokenId = commands.get(activeKey);
-        if (tokenId.equals(activeTokenId)) {
-            commands.del(activeKey);
-        }
+        commands.eval(
+            DELETE_IF_EQUALS_SCRIPT, ScriptOutputType.INTEGER, new String[] {activeUserKey(revoked.userId())}, tokenId
+        );
     }
 
     @Override

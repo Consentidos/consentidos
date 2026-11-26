@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -19,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Behavior every {@link RefreshTokenSessionRepository} adapter must honor.
  */
 abstract class RefreshTokenSessionRepositoryContract {
+
+    private static final int CONCURRENT_REPETITIONS = 1000;
 
     protected abstract RefreshTokenSessionRepository newRepository();
 
@@ -150,6 +153,58 @@ abstract class RefreshTokenSessionRepositoryContract {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void anExpiredSessionShouldNotBeReportedAsActive() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(new RefreshTokenSession(
+            "token-exp", "user-1", "session-1", Instant.now().minusSeconds(1), Instant.now().minusSeconds(120), null, null
+        ));
+
+        assertTrue(repository.findActiveByUserId("user-1").isEmpty());
+    }
+
+    @Test
+    void revokingTheReplacedSessionWhileTheNewOneIsSavedShouldKeepTheNewOne() throws Exception {
+        RefreshTokenSessionRepository repository = newRepository();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
+                String userId = "user-" + i;
+                String oldTokenId = "old-" + i;
+                String newTokenId = "new-" + i;
+                repository.save(sessionOf(userId, oldTokenId));
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                Future<?> revocation = executor.submit(() -> {
+                    start.await();
+                    repository.revoke(oldTokenId, "single_session_replaced");
+                    return null;
+                });
+                Future<?> login = executor.submit(() -> {
+                    start.await();
+                    repository.save(sessionOf(userId, newTokenId));
+                    return null;
+                });
+                revocation.get();
+                login.get();
+
+                assertEquals(
+                    newTokenId,
+                    repository.findActiveByUserId(userId).map(RefreshTokenSession::tokenId).orElse("none"),
+                    "the new session was lost in repetition " + i
+                );
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private static RefreshTokenSession sessionOf(String userId, String tokenId) {
+        return new RefreshTokenSession(
+            tokenId, userId, "session-" + tokenId, Instant.now().plusSeconds(300), Instant.now(), null, null
+        );
     }
 
     @Test

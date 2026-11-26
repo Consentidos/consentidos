@@ -3,9 +3,15 @@ package com.veterinaria.consentidos.features.auth.infrastructure.persistence.ada
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Testcontainers(disabledWithoutDocker = true)
 class RedisRefreshTokenSessionRepositoryAdapterTest extends RefreshTokenSessionRepositoryContract {
@@ -23,6 +29,23 @@ class RedisRefreshTokenSessionRepositoryAdapterTest extends RefreshTokenSessionR
     @AfterEach
     void disconnect() {
         redis.close();
+    }
+
+    @Test
+    void aRevokedSessionStillLinkedAsActiveShouldNotBeReportedAsActive() {
+        Instant now = Instant.now();
+        redis.connection.sync().hset("test:refresh:session:token-1", Map.of(
+            "tokenId", "token-1",
+            "userId", "user-1",
+            "sessionId", "session-1",
+            "expiresAt", now.plusSeconds(300).toString(),
+            "issuedAt", now.toString(),
+            "revokedAt", now.toString(),
+            "revokedReason", "legacy"
+        ));
+        redis.connection.sync().set("test:refresh:active-user:user-1", "token-1");
+
+        assertTrue(newRepository().findActiveByUserId("user-1").isEmpty());
     }
 
     @Override
