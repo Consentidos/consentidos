@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 
 @Component
-@Profile("!local | external-storage")
+@Profile("!local")
 public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSessionRepository {
 
     private static final String SESSION_PREFIX = "refresh:session:";

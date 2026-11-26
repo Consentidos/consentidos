@@ -11,7 +11,7 @@ import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 
 @Configuration
-@Profile("!local | external-storage")
+@Profile("!local")
 public class AuthRedisConfiguration {
 
     private RedisClient redisClient;

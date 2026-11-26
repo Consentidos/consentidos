@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
-@Profile("local & !external-storage")
+@Profile("local")
 public class InMemoryAuthUserRepositoryAdapter implements AuthUserRepository {
 
     private final Map<String, AuthUser> byGoogleSub = new ConcurrentHashMap<>();

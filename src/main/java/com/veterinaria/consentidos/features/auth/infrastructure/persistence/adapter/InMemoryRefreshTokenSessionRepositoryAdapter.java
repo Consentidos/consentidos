@@ -15,7 +15,7 @@ import java.util.Optional;
  * sessions it points to can never be observed or changed half way by another thread.
  */
 @Component
-@Profile("local & !external-storage")
+@Profile("local")
 public class InMemoryRefreshTokenSessionRepositoryAdapter implements RefreshTokenSessionRepository {
 
     private final Object lock = new Object();

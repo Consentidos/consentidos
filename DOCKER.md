@@ -34,10 +34,11 @@ required for the `dev` profile.
 ### Without Docker (local profile)
 
 ```bash
-./gradlew bootRun
+SPRING_PROFILES_ACTIVE=local ./gradlew bootRun
 ```
 
-The default `local` profile uses H2 in memory and in-memory adapters, so no database or Redis
+`SPRING_PROFILES_ACTIVE` is required: without it the application stops at startup with a
+message naming the variable. The `local` profile uses H2 in memory and in-memory adapters, so no database or Redis
 is needed. RSA keys (`AUTH_TOKEN_PRIVATE_KEY_PEM`, `AUTH_TOKEN_PUBLIC_KEY_PEM`) are still
 required; see `.env.example` for how to generate them.
 
@@ -50,10 +51,11 @@ required; see `.env.example` for how to generate them.
 
 ## 🎯 Spring Boot Profiles
 
-- **local** (default): H2 in memory, in-memory adapters.
-- **dev**: PostgreSQL + Redis (`SPRING_DATASOURCE_*`, `AUTH_REDIS_*`); the schema is not created
-  by the backend (`ddl-auto=none`).
-- **local,external-storage**: local profile with PostgreSQL + Redis adapters.
+There is no default profile: set `SPRING_PROFILES_ACTIVE` explicitly.
+
+- **local**: H2 in memory, in-memory adapters.
+- **dev** and any other profile: PostgreSQL + Redis (`SPRING_DATASOURCE_*`, `AUTH_REDIS_*`); the
+  schema is not created by the backend (`ddl-auto=none`).
 
 ## 🔒 Secrets
 

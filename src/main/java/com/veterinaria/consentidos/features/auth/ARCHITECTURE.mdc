@@ -11,7 +11,7 @@ This file captures the current architecture contract for `features/auth` so futu
 - Feature root: `src/main/java/com/veterinaria/consentidos/features/auth`
 - Public HTTP base path: `/api/auth` from `AuthController`
 - Current status: login, refresh, and logout are implemented with Google ID tokens, JWT access/refresh tokens, Redis-backed session/attempt stores, and PostgreSQL-backed auth users in non-local profiles.
-- Local profile supports an opt-in `external-storage` override to run PostgreSQL + Redis in local too.
+- The profile is always explicit (`local` or a deployed one); to run against PostgreSQL + Redis locally, use `dev` with the workspace `docker compose`.
 
 ## Architectural Style
 - Vertical slice by feature (`auth`)

@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Component
-@Profile("!local | external-storage")
+@Profile("!local")
 public class PostgresAuthUserRepositoryAdapter implements AuthUserRepository {
 
     private final AuthUserJpaRepository authUserJpaRepository;

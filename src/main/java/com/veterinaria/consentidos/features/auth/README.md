@@ -95,8 +95,10 @@ Dependency flow:
 
 ## Profiles
 
+There is no default profile; `SPRING_PROFILES_ACTIVE` is required and the application stops at
+startup without it.
+
 - `local`: in-memory auth users, refresh sessions, and login attempts
-- `local,external-storage`: PostgreSQL users + Redis sessions/attempts (dev-like behavior)
 - `dev` and other non-local profiles: PostgreSQL users + Redis sessions/attempts
 
 ## Authentication flow

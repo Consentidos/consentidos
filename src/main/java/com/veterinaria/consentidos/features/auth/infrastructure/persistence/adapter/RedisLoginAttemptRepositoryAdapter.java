@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 
 @Component
-@Profile("!local | external-storage")
+@Profile("!local")
 public class RedisLoginAttemptRepositoryAdapter extends AbstractLoginAttemptRepositoryAdapter implements LoginAttemptRepository {
 
     private static final String PREFIX = "login:attempt:";

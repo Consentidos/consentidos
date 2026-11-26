@@ -16,7 +16,7 @@ El perfil `local` usa H2 en memoria y adaptadores en memoria: no necesita Postgr
 Las claves RSA siguen siendo obligatorias (ver `.env.example`).
 
 ```bash
-./gradlew bootRun --debug-jvm
+SPRING_PROFILES_ACTIVE=local ./gradlew bootRun --debug-jvm
 ```
 
 `--debug-jvm` abre el puerto `5005` y espera al depurador. También puedes lanzar

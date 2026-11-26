@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 @Component
-@Profile("local & !external-storage")
+@Profile("local")
 public class InMemoryLoginAttemptRepositoryAdapter extends AbstractLoginAttemptRepositoryAdapter implements LoginAttemptRepository {
 
     private final ConcurrentMap<String, LoginAttemptState> attempts = new ConcurrentHashMap<>();
