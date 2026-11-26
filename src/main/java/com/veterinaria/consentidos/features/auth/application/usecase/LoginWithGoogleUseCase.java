@@ -3,9 +3,13 @@ package com.veterinaria.consentidos.features.auth.application.usecase;
 import com.veterinaria.consentidos.features.auth.application.command.LoginWithGoogleCommand;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.entity.GoogleIdentity;
+import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptDecision;
+import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
+import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.domain.entity.TokenPair;
+import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
@@ -24,7 +28,7 @@ public class LoginWithGoogleUseCase {
     private final JwtTokenService jwtTokenService;
     private final RefreshTokenSessionRepository refreshTokenSessionRepository;
     private final LoginAttemptRepository loginAttemptRepository;
-    private final LoginAttemptPolicy loginAttemptPolicy;
+    private final LoginAttemptPolicies loginAttemptPolicies;
 
     public LoginWithGoogleUseCase(
         GoogleIdentityVerifier googleIdentityVerifier,
@@ -32,36 +36,31 @@ public class LoginWithGoogleUseCase {
         JwtTokenService jwtTokenService,
         RefreshTokenSessionRepository refreshTokenSessionRepository,
         LoginAttemptRepository loginAttemptRepository,
-        LoginAttemptPolicy loginAttemptPolicy
+        LoginAttemptPolicies loginAttemptPolicies
     ) {
         this.googleIdentityVerifier = googleIdentityVerifier;
         this.authUserRepository = authUserRepository;
         this.jwtTokenService = jwtTokenService;
         this.refreshTokenSessionRepository = refreshTokenSessionRepository;
         this.loginAttemptRepository = loginAttemptRepository;
-        this.loginAttemptPolicy = loginAttemptPolicy;
+        this.loginAttemptPolicies = loginAttemptPolicies;
     }
 
+    // Each step that can fail reserves an attempt first and keeps it when it fails, so a burst of
+    // simultaneous requests is counted before any of them is processed.
     public TokenPair execute(LoginWithGoogleCommand command) {
-        String preAuthAttemptKey = preAuthAttemptKey(command.deviceId(), command.clientIp());
-        ensureNotBlocked(preAuthAttemptKey);
+        LoginAttemptKey address = LoginAttemptKey.forAddress(command.clientIp());
+        reserve(address, loginAttemptPolicies.address());
 
-        GoogleIdentity identity;
-        try {
-            identity = googleIdentityVerifier.verifyIdToken(command.idToken());
-        } catch (SecurityException ex) {
-            registerFailure(preAuthAttemptKey, command.deviceId(), command.clientIp(), command.userAgent(), "unknown");
-            throw ex;
-        }
+        GoogleIdentity identity = googleIdentityVerifier.verifyIdToken(command.idToken());
+        // A token Google signed is not a failure of the address.
+        loginAttemptRepository.release(address);
 
-        String attemptKey = loginAttemptKey(identity.sub(), command.deviceId());
-        ensureNotBlocked(attemptKey);
+        LoginAttemptKey account = LoginAttemptKey.forAccount(identity.sub());
+        reserve(account, loginAttemptPolicies.account());
 
-        AuthUser user = authUserRepository.findActiveByGoogleSub(identity.sub()).orElse(null);
-        if (user == null) {
-            registerFailure(attemptKey, command.deviceId(), command.clientIp(), command.userAgent(), identity.sub());
-            throw new SecurityException("Invalid login credentials");
-        }
+        AuthUser user = authUserRepository.findActiveByGoogleSub(identity.sub())
+            .orElseThrow(() -> new SecurityException("Invalid login credentials"));
 
         refreshTokenSessionRepository.revokeByUserId(user.userId(), "single_session_replaced");
 
@@ -81,8 +80,7 @@ public class LoginWithGoogleUseCase {
             null
         ));
 
-        loginAttemptRepository.clear(preAuthAttemptKey);
-        loginAttemptRepository.clear(attemptKey);
+        loginAttemptRepository.clear(account);
 
         return new TokenPair(
             access.token(),
@@ -94,39 +92,9 @@ public class LoginWithGoogleUseCase {
         );
     }
 
-    private void registerFailure(
-        String key,
-        String deviceId,
-        String clientIp,
-        String userAgent,
-        String userHint
-    ) {
-        loginAttemptRepository.registerFailure(
-            key,
-            userHint,
-            deviceId,
-            clientIp,
-            userAgent,
-            loginAttemptPolicy
-        );
-    }
-
-    private String loginAttemptKey(String userId, String deviceId) {
-        return userId + ":" + (deviceId == null || deviceId.isBlank() ? "unknown-device" : deviceId);
-    }
-
-    private String preAuthAttemptKey(String deviceId, String clientIp) {
-        String resolvedDeviceId = deviceId == null || deviceId.isBlank() ? "unknown-device" : deviceId;
-        String resolvedIp = clientIp == null || clientIp.isBlank() ? "unknown-ip" : clientIp;
-        return "preauth:" + resolvedDeviceId + ":" + resolvedIp;
-    }
-
-    private void ensureNotBlocked(String key) {
-        loginAttemptRepository.findByKey(key)
-            .filter(state -> state.isBlocked(Instant.now()))
-            .ifPresent(state -> {
-                throw new IllegalArgumentException("Login temporarily blocked");
-            });
+    private void reserve(LoginAttemptKey key, LoginAttemptPolicy policy) {
+        if (loginAttemptRepository.acquire(key, policy) instanceof LoginAttemptDecision.Blocked blocked) {
+            throw new LoginTemporarilyBlockedException(blocked.retryAfter());
+        }
     }
 }
-

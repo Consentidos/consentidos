@@ -16,7 +16,6 @@ import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -41,14 +40,11 @@ public class AuthController {
 	@PostMapping("/login")
 	public AuthTokenResponseDto login(
 		@Valid @RequestBody LoginRequestDto request,
-		@RequestHeader(value = "X-Device-Id", required = false) String deviceId,
 		HttpServletRequest servletRequest
 	) {
 		TokenPair tokenPair = loginWithGoogleUseCase.execute(new LoginWithGoogleCommand(
 			request.idToken(),
-			normalizeDeviceId(deviceId),
-			extractClientIp(servletRequest),
-			servletRequest.getHeader("User-Agent")
+			extractClientIp(servletRequest)
 		));
 		return toResponse(tokenPair);
 	}
@@ -74,10 +70,6 @@ public class AuthController {
 			tokenPair.refreshTokenExpiresAt(),
 			tokenPair.sessionId()
 		);
-	}
-
-	private String normalizeDeviceId(String deviceId) {
-		return deviceId == null || deviceId.isBlank() ? "unknown-device" : deviceId;
 	}
 
 	// The container resolves this address; forwarded headers count only for proxies the

@@ -3,9 +3,12 @@ package com.veterinaria.consentidos.features.auth.application.usecase;
 import com.veterinaria.consentidos.features.auth.application.command.LoginWithGoogleCommand;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.entity.GoogleIdentity;
+import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptDecision;
+import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
+import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
-import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptState;
 import com.veterinaria.consentidos.features.auth.domain.entity.TokenPair;
+import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
@@ -14,6 +17,7 @@ import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenS
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -21,15 +25,29 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class LoginWithGoogleUseCaseTest {
+
+    private static final LoginAttemptPolicy ADDRESS_POLICY =
+        new LoginAttemptPolicy(20, Duration.ofSeconds(120), Duration.ofSeconds(900));
+    private static final LoginAttemptPolicy ACCOUNT_POLICY =
+        new LoginAttemptPolicy(3, Duration.ofSeconds(120), Duration.ofSeconds(900));
+    private static final LoginAttemptKey ADDRESS = LoginAttemptKey.forAddress("1.1.1.1");
+    private static final LoginAttemptKey ACCOUNT = LoginAttemptKey.forAccount("sub-1");
+    private static final LoginAttemptDecision ALLOWED = new LoginAttemptDecision.Allowed();
+    private static final LoginAttemptDecision BLOCKED = new LoginAttemptDecision.Blocked(Duration.ofSeconds(120));
+    private static final LoginWithGoogleCommand COMMAND = new LoginWithGoogleCommand("id-token", "1.1.1.1");
 
     @Mock
     private GoogleIdentityVerifier googleIdentityVerifier;
@@ -56,113 +74,114 @@ class LoginWithGoogleUseCaseTest {
             jwtTokenService,
             refreshTokenSessionRepository,
             loginAttemptRepository,
-            new LoginAttemptPolicy(3, Duration.ofSeconds(120), Duration.ofSeconds(900))
+            new LoginAttemptPolicies(ADDRESS_POLICY, ACCOUNT_POLICY)
         );
     }
 
+    private static GoogleIdentity identity() {
+        return new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud");
+    }
+
     @Test
-    void executeShouldFailWhenBlocked() {
-        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud");
-        Instant now = Instant.now();
-        LoginAttemptState blocked = new LoginAttemptState(
-            "sub-1:device-1", "sub-1", "device-1", "ip", "ua", 3,
-            now.minusSeconds(10), now.minusSeconds(1), now.plusSeconds(120), now.plusSeconds(120)
-        );
+    void executeShouldFailBeforeVerifyingTheTokenWhenTheAddressIsBlocked() {
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(BLOCKED);
 
-        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity);
-        when(loginAttemptRepository.findByKey("preauth:device-1:1.1.1.1")).thenReturn(Optional.empty());
-        when(loginAttemptRepository.findByKey("sub-1:device-1")).thenReturn(Optional.of(blocked));
+        LoginTemporarilyBlockedException ex = assertThrows(LoginTemporarilyBlockedException.class,
+            () -> useCase.execute(COMMAND));
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> useCase.execute(new LoginWithGoogleCommand("id-token", "device-1", "1.1.1.1", "agent")));
+        assertEquals(120, ex.retryAfterSeconds());
+        verify(googleIdentityVerifier, never()).verifyIdToken(any());
+    }
 
-        assertEquals("Login temporarily blocked", ex.getMessage());
+    @Test
+    void anInvalidTokenShouldKeepItsReservedAttempt() {
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenThrow(new SecurityException("Invalid Google id_token"));
+
+        assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+
+        verify(loginAttemptRepository, never()).release(any());
+        verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
+    }
+
+    @Test
+    void aValidTokenShouldGiveBackTheAddressAttemptBeforeCountingTheAccount() {
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
+
+        assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+
+        InOrder order = inOrder(loginAttemptRepository);
+        order.verify(loginAttemptRepository).acquire(ADDRESS, ADDRESS_POLICY);
+        order.verify(loginAttemptRepository).release(ADDRESS);
+        order.verify(loginAttemptRepository).acquire(ACCOUNT, ACCOUNT_POLICY);
+    }
+
+    @Test
+    void executeShouldFailWhenTheAccountIsBlocked() {
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(BLOCKED);
+
+        assertThrows(LoginTemporarilyBlockedException.class, () -> useCase.execute(COMMAND));
+
         verify(authUserRepository, never()).findActiveByGoogleSub(any());
     }
 
     @Test
-    void executeShouldRegisterFailureWhenGoogleTokenIsInvalid() {
-        when(loginAttemptRepository.findByKey("preauth:device-1:1.1.1.1")).thenReturn(Optional.empty());
-        when(googleIdentityVerifier.verifyIdToken("id-token")).thenThrow(new SecurityException("Invalid Google id_token"));
-
-        assertThrows(SecurityException.class,
-            () -> useCase.execute(new LoginWithGoogleCommand("id-token", "device-1", "1.1.1.1", "agent")));
-
-        verify(loginAttemptRepository).registerFailure(
-            eq("preauth:device-1:1.1.1.1"),
-            eq("unknown"),
-            eq("device-1"),
-            eq("1.1.1.1"),
-            eq("agent"),
-            any(LoginAttemptPolicy.class)
-        );
-    }
-
-    @Test
-    void executeShouldRegisterFailureWhenUserIsNotFound() {
-        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud");
-
-        when(loginAttemptRepository.findByKey("preauth:device-1:1.1.1.1")).thenReturn(Optional.empty());
-        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity);
-        when(loginAttemptRepository.findByKey("sub-1:device-1")).thenReturn(Optional.empty());
+    void anAccountWithoutAnActiveUserShouldFailAndKeepItsReservedAttempt() {
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
 
-        SecurityException ex = assertThrows(SecurityException.class,
-            () -> useCase.execute(new LoginWithGoogleCommand("id-token", "device-1", "1.1.1.1", "agent")));
+        SecurityException ex = assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
 
         assertEquals("Invalid login credentials", ex.getMessage());
-        verify(loginAttemptRepository).registerFailure(
-            eq("sub-1:device-1"),
-            eq("sub-1"),
-            eq("device-1"),
-            eq("1.1.1.1"),
-            eq("agent"),
-            any(LoginAttemptPolicy.class)
-        );
+        verify(loginAttemptRepository, never()).release(ACCOUNT);
+        verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
     }
 
     @Test
-    void executeShouldIssueTokensAndClearAttempts() {
+    void executeShouldIssueTokensAndClearOnlyTheAccountCounter() {
         Instant now = Instant.now();
-        GoogleIdentity identity = new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud");
         AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
-
-        when(loginAttemptRepository.findByKey("preauth:device-1:1.1.1.1")).thenReturn(Optional.empty());
-        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity);
-        when(loginAttemptRepository.findByKey("sub-1:device-1")).thenReturn(Optional.empty());
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
         when(jwtTokenService.createAccessToken(eq(user), any(String.class)))
             .thenReturn(new JwtTokenService.SignedToken("access", now.plusSeconds(900), "a-1"));
         when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
             .thenReturn(new JwtTokenService.SignedToken("refresh", now.plusSeconds(3600), "r-1"));
 
-        TokenPair pair = useCase.execute(new LoginWithGoogleCommand("id-token", "device-1", "1.1.1.1", "agent"));
+        TokenPair pair = useCase.execute(COMMAND);
 
         assertEquals("access", pair.accessToken());
         assertEquals("refresh", pair.refreshToken());
         assertEquals("Bearer", pair.tokenType());
         verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
         verify(refreshTokenSessionRepository).save(any());
-        verify(loginAttemptRepository).clear("preauth:device-1:1.1.1.1");
-        verify(loginAttemptRepository).clear("sub-1:device-1");
+        InOrder order = inOrder(loginAttemptRepository);
+        order.verify(loginAttemptRepository).acquire(ADDRESS, ADDRESS_POLICY);
+        order.verify(loginAttemptRepository).release(ADDRESS);
+        order.verify(loginAttemptRepository).acquire(ACCOUNT, ACCOUNT_POLICY);
+        order.verify(loginAttemptRepository).clear(ACCOUNT);
+        verifyNoMoreInteractions(loginAttemptRepository);
     }
 
     @Test
-    void executeShouldFailEarlyWhenPreAuthBucketIsBlocked() {
-        Instant now = Instant.now();
-        LoginAttemptState blocked = new LoginAttemptState(
-            "preauth:device-1:1.1.1.1", "unknown", "device-1", "ip", "ua", 3,
-            now.minusSeconds(10), now.minusSeconds(1), now.plusSeconds(120), now.plusSeconds(120)
-        );
-        when(loginAttemptRepository.findByKey("preauth:device-1:1.1.1.1")).thenReturn(Optional.of(blocked));
+    void theLimitShouldNotDependOnAnythingTheClientDeclaresBesidesItsAddress() {
+        // The command has no device id or user agent: two calls from one address share one key.
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(BLOCKED);
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> useCase.execute(new LoginWithGoogleCommand("id-token", "device-1", "1.1.1.1", "agent")));
+        assertThrows(LoginTemporarilyBlockedException.class,
+            () -> useCase.execute(new LoginWithGoogleCommand("first-token", "1.1.1.1")));
+        assertThrows(LoginTemporarilyBlockedException.class,
+            () -> useCase.execute(new LoginWithGoogleCommand("second-token", "1.1.1.1")));
 
-        assertEquals("Login temporarily blocked", ex.getMessage());
-        verify(googleIdentityVerifier, never()).verifyIdToken(any());
+        verify(loginAttemptRepository, times(2)).acquire(ADDRESS, ADDRESS_POLICY);
     }
 }
-
-
-
