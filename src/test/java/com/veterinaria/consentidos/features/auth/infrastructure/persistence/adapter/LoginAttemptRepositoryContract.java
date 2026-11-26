@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -239,6 +240,40 @@ abstract class LoginAttemptRepositoryContract {
 
         assertAllowed(repository.acquire(OTHER_KEY, policy));
         assertAllowed(repository.acquire(LoginAttemptKey.forAddress("203.0.113.7"), policy));
+    }
+
+    // Guard for the stale-state race: an expired state used to be deleted by a separate step that
+    // could erase a failure counted in between. These pass on arrival (nothing deletes stale
+    // state any more); they keep that defect from coming back.
+    @Test
+    void attemptsCountedRightAfterAStateExpiresShouldNeverBeLost() throws Exception {
+        LoginAttemptRepository repository = newRepository();
+        LoginAttemptPolicy shortLived = policy(5, 3, 900_000);
+        LoginAttemptPolicy normal = policy(2, 60_000, 900_000);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int repetition = 0; repetition < 1_000; repetition++) {
+                LoginAttemptKey key = LoginAttemptKey.forAccount("expiry-" + repetition);
+                assertAllowed(repository.acquire(key, shortLived));
+                Thread.sleep(6);
+
+                CyclicBarrier barrier = new CyclicBarrier(2);
+                List<Future<LoginAttemptDecision>> results = new ArrayList<>();
+                for (int i = 0; i < 2; i++) {
+                    results.add(executor.submit(() -> {
+                        barrier.await();
+                        return repository.acquire(key, normal);
+                    }));
+                }
+                for (Future<LoginAttemptDecision> result : results) {
+                    assertAllowed(result.get());
+                }
+
+                assertBlocked(repository.acquire(key, normal));
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test
