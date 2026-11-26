@@ -4,6 +4,7 @@ import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthTokenProperties;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import org.springframework.stereotype.Component;
 
@@ -47,21 +48,12 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
         Instant expiresAt = now.plusSeconds(properties.getAccessTtlSeconds());
         String tokenId = UUID.randomUUID().toString();
 
-        String token = Jwts.builder()
-            .id(tokenId)
-            .subject(user.userId())
-            .issuer(properties.getIssuer())
-            .audience().add(properties.getAudience()).and()
-            .issuedAt(Date.from(now))
-            .expiration(Date.from(expiresAt))
-            .claim(CLAIM_TYPE, "access")
-            .claim(CLAIM_SESSION_ID, sessionId)
+        String token = signedBuilder(user, sessionId, tokenId, "access", now, expiresAt)
             .claim("google_sub", user.googleSub())
             .claim("email", user.email())
             // Roles/scopes stay empty until RBAC claims are introduced.
             .claim("roles", List.of())
             .claim("scope", List.of())
-            .signWith(cachedPrivateKey.get(), Jwts.SIG.RS256)
             .compact();
 
         return new SignedToken(token, expiresAt, tokenId);
@@ -72,19 +64,25 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(properties.getRefreshTtlSeconds());
 
-        String token = Jwts.builder()
+        String token = signedBuilder(user, sessionId, tokenId, "refresh", now, expiresAt)
+            .compact();
+
+        return new SignedToken(token, expiresAt, tokenId);
+    }
+
+    private JwtBuilder signedBuilder(
+        AuthUser user, String sessionId, String tokenId, String type, Instant now, Instant expiresAt
+    ) {
+        return Jwts.builder()
             .id(tokenId)
             .subject(user.userId())
             .issuer(properties.getIssuer())
             .audience().add(properties.getAudience()).and()
             .issuedAt(Date.from(now))
             .expiration(Date.from(expiresAt))
-            .claim(CLAIM_TYPE, "refresh")
+            .claim(CLAIM_TYPE, type)
             .claim(CLAIM_SESSION_ID, sessionId)
-            .signWith(cachedPrivateKey.get(), Jwts.SIG.RS256)
-            .compact();
-
-        return new SignedToken(token, expiresAt, tokenId);
+            .signWith(cachedPrivateKey.get(), Jwts.SIG.RS256);
     }
 
     @Override
