@@ -1,0 +1,26 @@
+---
+description: Person feature contract (CRUD and search for clinic persons and their documents) and its legacy layout
+globs: "**/features/person/**,**/features/documenttype/**,**/features/documentIdentifier/**"
+alwaysApply: false
+---
+
+# Feature `person` (legacy layout, working)
+
+Endpoints under `/api/persons` (`PersonController`): `POST` create (201), `GET /{id}`, `GET` list (unpaged, optional `city` / `documentType` filters), `PUT /{id}`, `POST /search` (paged `PagedResult<PersonDto>`), `DELETE /{id}` (204). Ids are `Long`. The controller binds `CreatePersonCommand` / `UpdatePersonCommand` directly as the request body.
+
+## Use cases
+`CreatePersonUseCase`, `GetPersonUseCase` (`getById`, `getByCity`, `getByDocumentType`, `getAll`), `SearchPersonUseCase`, `UpdatePersonUseCase`, `DeletePersonUseCase`. Read use cases are `@Transactional(readOnly = true)`.
+
+## Domain
+- `Person` is a JPA `@Entity` (table `persons`, Lombok `@Data`, Spanish column names such as `nombres`, `apellidos`, `sexo`, `fecha_nacimiento`, `ciudad`) with Bean Validation messages from `PersonValidationConstants`. Document history is `PersonDocument` (one active at a time); shared `domain/common` (`BasePersonData`, `Document`); `PersonSearchCriteria`.
+- Exceptions: `PersonNotFoundException` -> 404, `PersonAlreadyExistsException` -> 409, both mapped in core `ErrorHandler`.
+- `documenttype` (catalog `CI`, `RUC`, `PASAPORTE`) and `documentIdentifier` (catalog with issuing country) are reference data with JPA repositories and `*RepositoryImpl` adapters.
+
+## Infrastructure
+`PersonJpaRepository`, `PersonQueryBuilder` for dynamic search, `PersonRepositoryImpl` directly under `infrastructure/persistence`.
+
+## Rules when touching it
+- Follow `architecture.mdc` for any new code; do not spread the legacy layout (JPA entity in domain, Lombok, `application/dto` classes, `@Autowired`).
+- Align naming and layout only in a dedicated `refactor:` commit with behavior unchanged and tests green.
+- Schema changes go to `migrations/`, never here.
+- Tests: `*UseCaseTest`, `PersonTest`, `PersonControllerTest`, `PersonRepositoryImplTest`, `PersonRepositoryImplSearchTest`.

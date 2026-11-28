@@ -1,0 +1,38 @@
+---
+description: Hexagonal vertical-slice layout, naming and dependency rules for backend features (target pattern for new code)
+globs: "src/main/java/**/features/**"
+alwaysApply: false
+---
+
+# Feature slice architecture (target pattern)
+
+A slice includes only the layers it needs; `presentation` exists only if it exposes HTTP.
+
+| Layer | Path | Contains | May depend on |
+|-------|------|----------|---------------|
+| presentation | `presentation/controller`, `presentation/dto/{request,response}` | thin controllers, request/response DTO records with Bean Validation | application |
+| application | `application/command`, `application/usecase` | command records, one `@Service` use case per operation with a single public `execute(command)` | domain |
+| domain | `domain/entity`, `domain/repository`, `domain/exception` | records/value objects with invariants, ports (interfaces), domain exceptions | nothing |
+| infrastructure | `infrastructure/persistence/{adapter,entity,repository,mapper}`, `infrastructure/config` | adapters implementing ports, JPA entities, Spring Data repos, `@ConfigurationProperties` | domain |
+
+## Rules
+- `domain` has no Spring, JPA or HTTP imports. Ports live in `domain/repository`.
+- Controllers do three things: map DTO -> command, call one use case, map result -> DTO. No business rules, no repositories.
+- Use cases orchestrate ports and domain objects, throw meaningful exceptions, never return persistence objects.
+- Actor and ownership checks live in the use case or domain, not only in the controller.
+- Cross-feature access goes through the other feature's `domain` ports or use cases, never its `infrastructure`.
+- Domain concepts are records with a compact constructor that rejects illegal state. No Lombok in new code.
+- Constructor injection only; no field injection. A single constructor needs no `@Autowired`.
+- Map JPA entity <-> domain record inside the adapter or `infrastructure/persistence/mapper`.
+
+## Naming
+- `<Verb><Noun>Command`, `<Verb><Noun>UseCase`; ports `<Noun>Repository` or `<Noun>Service`.
+- Adapter `<Tech><Noun>RepositoryAdapter`; JPA `<Noun>JpaEntity`, `<Noun>JpaRepository`.
+- DTOs `<Noun>RequestDto`, `<Noun>ResponseDto`. Tests mirror the main package.
+
+## Adding an operation (order)
+1. Failing use case test (ports mocked). 2. Command, use case, domain record/port. 3. Adapter and its test.
+4. DTOs, controller method and controller test. 5. Exception mapping. 6. Update `features/<feature>.mdc`.
+
+## Existing code does not follow this yet
+`person`, `documenttype`, `documentIdentifier`: JPA `@Entity` plus Lombok `@Data` in `domain/entity`, `application/dto` classes, `*RepositoryImpl` directly under `infrastructure/persistence`, `@Autowired` constructors, commands used as request bodies. Do not copy them; align them only in a dedicated `refactor:` commit with behavior unchanged and tests green. The first slice that follows the target fully (expected: `auth`, in `feat/google_auth`) becomes the reference.

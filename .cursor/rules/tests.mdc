@@ -1,0 +1,18 @@
+---
+description: Backend testing rules (JUnit 5, Mockito, AssertJ, coverage gate)
+globs: "src/test/**"
+alwaysApply: false
+---
+
+# Tests
+
+- JUnit 5 + Mockito + Spring Boot test slices. Test classes mirror the main package. New test names: `should_<expected>_when_<condition>` (existing `testExecute_...` names stay as they are).
+- Write the test first and watch it fail for the expected reason (constitution, Principle V).
+- **Use cases and domain**: plain unit tests with ports mocked, no Spring context. Assert the state change on success and no change on rejection.
+- **Controllers**: `@WebMvcTest` slice (see `PersonControllerTest`): success, validation errors, each mapped exception.
+- **Adapters / repositories**: `*RepositoryImplTest` style tests against H2 are used today; use Testcontainers (`TestcontainersConfiguration`) when PostgreSQL behavior matters.
+- Tests run on the in-memory H2 configuration in `src/test/resources/application.properties`, with Flyway disabled.
+- Fix a bug by first adding the test that reproduces it.
+- Never commit real secrets. Never lower the coverage threshold, add exclusions or delete tests to pass.
+- Coverage: `./gradlew fullCoverageCheck` must stay >= 80% line coverage. Mutation testing (PIT or equivalent) is required by the constitution but not configured yet; new code should leave no obviously uncovered branches.
+- Iterate with the narrowest check (`./gradlew test --tests "*Name"`); run the full gate once before proposing a commit.
