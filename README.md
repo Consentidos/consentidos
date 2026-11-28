@@ -87,74 +87,25 @@ Coverage reports are generated using JaCoCo and provide detailed information abo
 **Quick Coverage Check:**
 
 ```shell
-# Generate and open coverage report (Windows)
-git coverage
-
-# Or using Gradle tasks
-./gradlew test jacocoTestReport && start build/reports/jacoco/test/html/index.html
+./gradlew test jacocoTestReport
+# then open build/reports/jacoco/test/html/index.html
 ```
-
-### 🔧 VS Code Integration
-
-If you're using VS Code, you can run tests using the integrated tasks:
-
-1. Open Command Palette (`Ctrl+Shift+P`)
-2. Type `Tasks: Run Task`
-3. Select one of:
-   - `test` - Run basic tests
-   - `coverage-report` - Run tests with coverage
-   - `full-coverage-check` - Run tests with coverage verification
-   - `open-coverage-report` - Generate and open coverage report
 
 ### ⚡ Quick Test Commands
 
 ```shell
-# Fast tests (no coverage)
+# One test class
+./gradlew test --tests "*CreatePersonUseCaseTest"
+
+# Fast tests (no coverage report)
 ./gradlew test -x jacocoTestReport
 
-# Build without tests
-./gradlew build -x test
+# Coverage gate used by CI (fails below 80%)
+./gradlew fullCoverageCheck
 
-# Clean and test
-./gradlew clean test
-
-# Test with info logging
-./gradlew test --info
+# Full build
+./gradlew build
 ```
-
-### 🎯 Quality Checks Before Commit/Push
-
-We provide scripts to ensure code quality:
-
-#### Pre-commit Checks (Fast)
-
-```shell
-# Windows
-./pre-commit.bat
-
-# Linux/macOS
-./pre-commit.sh
-```
-
-#### Pre-push Checks (Complete)
-
-```shell
-# Windows
-./pre-push.bat
-
-# Linux/macOS
-./pre-push.sh
-```
-
-These scripts will:
-
-- Compile source code
-- Compile test code
-- Run all tests
-- Generate coverage reports
-- Verify coverage thresholds
-
-For more detailed information about testing workflows, see [QUALITY_GUIDE.md](QUALITY_GUIDE.md).
 
 ### 📈 Coverage Standards
 
