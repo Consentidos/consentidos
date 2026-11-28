@@ -11,7 +11,7 @@ alwaysApply: false
 - Status codes: 201 create (with the resource), 200 read/update, 204 without body, 400 validation, 401 unauthenticated, 403 forbidden, 404 missing, 409 conflict.
 - Errors come from `core/middleware/ErrorHandler`, a map with `timestamp`, `status`, `error`, `message`, `path` and, for validation, `errors` (field -> message). Today it maps: invalid body -> 400 (`Validation Failed`), `IllegalArgumentException` -> 400, `PersonNotFoundException` -> 404, `PersonAlreadyExistsException` -> 409, anything else -> 500 with a generic message.
 - `ErrorHandler` imports `person` exceptions (legacy coupling). For a new feature, map its exceptions in a `@RestControllerAdvice` under that feature's `presentation/advice`, ordered above the global handler, returning the same map. Do not add feature imports to `ErrorHandler`.
-- `RequestInterceptor` reads or generates `X-Correlation-ID`, echoes it and logs each request; `ResponseInterceptor` passes bodies through unchanged. Features never re-implement either.
+- `RequestInterceptor` implements reading or generating `X-Correlation-ID`, echoing it and request logging, but is not yet registered with MVC, so this behavior is not active. `ResponseInterceptor` passes bodies through unchanged. Features never re-implement either.
 - Never log request bodies, tokens or secrets; error messages must be safe to show a client and never include stack traces.
 - Paged lists return `PagedResult`. Define filters and ordering only when the use case needs them.
 - A controller method is mapping only: `dto -> command -> useCase.execute -> dto`.
