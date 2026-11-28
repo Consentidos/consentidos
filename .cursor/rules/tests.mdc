@@ -14,5 +14,5 @@ alwaysApply: false
 - Tests run on the in-memory H2 configuration in `src/test/resources/application.properties`, with Flyway disabled.
 - Fix a bug by first adding the test that reproduces it.
 - Never commit real secrets. Never lower the coverage threshold, add exclusions or delete tests to pass.
-- Coverage: `./gradlew fullCoverageCheck` must stay >= 80% line coverage. Mutation testing (PIT or equivalent) is required by the constitution but not configured yet; new code should leave no obviously uncovered branches.
+- Coverage: `./gradlew fullCoverageCheck` enforces >= 80% instruction coverage (JaCoCo's default counter). Mutation testing (PIT or equivalent) is required by the constitution but not configured yet; new code should leave no obviously uncovered branches.
 - Iterate with the narrowest check (`./gradlew test --tests "*Name"`); run the full gate once before proposing a commit.
