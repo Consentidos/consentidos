@@ -28,6 +28,18 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
     private static final String DELETE_IF_EQUALS_SCRIPT =
         "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
+    /**
+     * Writes the session hash, its TTL, and the active-user pointer with TTL as one indivisible
+     * step so concurrent logins cannot interleave and leave an older token as active.
+     * KEYS[1]=session, KEYS[2]=active-user; ARGV[1]=ttlSeconds, ARGV[2]=tokenId, ARGV[3..]=hash pairs.
+     */
+    private static final String SAVE_SCRIPT = """
+        redis.call('HSET', KEYS[1], unpack(ARGV, 3))
+        redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+        redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[1]))
+        return 1
+        """;
+
     private final RedisClient redisClient;
     private final StatefulRedisConnection<String, String> connection;
     private final RedisAuthProperties properties;
@@ -44,14 +56,22 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 
     @Override
     public void save(RefreshTokenSession session) {
-        RedisCommands<String, String> commands = connection.sync();
-        String sessionKey = sessionKey(session.tokenId());
-        String activeUserKey = activeUserKey(session.userId());
+        Map<String, String> hash = toHash(session);
+        String[] args = new String[2 + hash.size() * 2];
+        args[0] = Long.toString(ttlSeconds(session.expiresAt()));
+        args[1] = session.tokenId();
+        int index = 2;
+        for (Map.Entry<String, String> entry : hash.entrySet()) {
+            args[index++] = entry.getKey();
+            args[index++] = entry.getValue();
+        }
 
-        commands.hset(sessionKey, toHash(session));
-        commands.expire(sessionKey, ttlSeconds(session.expiresAt()));
-        commands.set(activeUserKey, session.tokenId());
-        commands.expire(activeUserKey, ttlSeconds(session.expiresAt()));
+        connection.sync().eval(
+            SAVE_SCRIPT,
+            ScriptOutputType.INTEGER,
+            new String[] {sessionKey(session.tokenId()), activeUserKey(session.userId())},
+            args
+        );
     }
 
     @Override

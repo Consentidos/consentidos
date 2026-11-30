@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -163,6 +164,43 @@ abstract class RefreshTokenSessionRepositoryContract {
         ));
 
         assertTrue(repository.findActiveByUserId("user-1").isEmpty());
+    }
+
+    @Test
+    void concurrentSavesForTheSameUserShouldLeaveOneConsistentActiveSession() throws Exception {
+        RefreshTokenSessionRepository repository = newRepository();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
+                String userId = "user-save-" + i;
+                String tokenA = "a-" + i;
+                String tokenB = "b-" + i;
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                Future<?> first = executor.submit(() -> {
+                    start.await();
+                    repository.save(sessionOf(userId, tokenA));
+                    return null;
+                });
+                Future<?> second = executor.submit(() -> {
+                    start.await();
+                    repository.save(sessionOf(userId, tokenB));
+                    return null;
+                });
+                first.get();
+                second.get();
+
+                String active = repository.findActiveByUserId(userId).map(RefreshTokenSession::tokenId).orElse("none");
+                assertTrue(
+                    Set.of(tokenA, tokenB).contains(active),
+                    "active must be one of the saved tokens in repetition " + i
+                );
+                assertTrue(repository.findByTokenId(tokenA).isPresent());
+                assertTrue(repository.findByTokenId(tokenB).isPresent());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

@@ -177,6 +177,7 @@ Current persistence substructure:
 #### `RedisRefreshTokenSessionRepositoryAdapter`
 - Stores refresh token sessions in Redis with TTL
 - Maintains the active refresh token per user for single-session enforcement
+- `save` writes the session hash, TTLs and active-user pointer in one Lua script (no interleaved concurrent logins)
 - Supports save, lookup, and revoke
 - Revocation updates `revokedAt` and `revokedReason`
 
