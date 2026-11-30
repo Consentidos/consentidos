@@ -1,0 +1,16 @@
+---
+description: Backend Docker, CI, environment and build rules
+globs: "Dockerfile*,docker-compose*.yml,.dockerignore,.github/workflows/**,.env.example,build.gradle,sonar-project.properties,src/main/resources/**"
+alwaysApply: false
+---
+
+# Docker, CI, configuration
+
+- `Dockerfile`: multi-stage (JDK 17 build -> JRE 17 runtime), non-root user `spring`, health check. Keep it that way.
+- Configuration is environment variables only; `.env.example` lists every variable with a placeholder; `.env` is git-ignored. New variables go in `.env.example`.
+- Profiles today: `local` (H2 in memory, `ddl-auto=create-drop`, Flyway off) and `dev` (PostgreSQL from `SPRING_DATASOURCE_*`, `ddl-auto=none`, Flyway on).
+- Constitution targets that this branch does not meet yet; do not widen the gap, close it when the task touches them: no schema or Flyway in this repo (V1 still lives in `src/main/resources/db/migration`; do not add V2+), `/api/health` as health endpoint (today the default `/actuator/health`), mandatory explicit profile, CORS from `CORS_ALLOWED_ORIGINS`.
+- `.env.example` currently suggests `SPRING_JPA_HIBERNATE_DDL_AUTO=update` and profile `docker`; do not copy that into new configuration.
+- CI is `.github/workflows/build.yml` and `ci-cd.yml` (build, tests, JaCoCo, SonarCloud). Do not disable steps or add `continue-on-error` to pass.
+- `build.gradle`: Spring Boot 3.3.2, Java 17 toolchain. Justify each new dependency; keep versions compatible with the Boot BOM.
+- Never commit secrets, `.env` or generated files.
