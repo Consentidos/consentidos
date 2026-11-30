@@ -3,7 +3,8 @@ package com.veterinaria.consentidos.features.auth.domain.entity;
 /**
  * Local authenticated user model.
  *
- * <p>The canonical identifier is the internal userId; googleSub is an external identity reference.
+ * <p>The canonical identifier is the internal userId. {@code googleSub} is the Google subject
+ * bound on first successful login; it may be null for users provisioned only by email.
  */
 public record AuthUser(
     String userId,
@@ -13,4 +14,3 @@ public record AuthUser(
     boolean active
 ) {
 }
-

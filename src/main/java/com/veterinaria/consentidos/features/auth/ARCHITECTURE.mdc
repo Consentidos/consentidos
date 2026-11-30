@@ -78,7 +78,7 @@ Behavior:
   - checks the configured Google domain allow-list
   - reserves an attempt per client address and per Google account through `LoginAttemptRepository.acquire`, and throws `LoginTemporarilyBlockedException` when blocked
   - gives the address attempt back (`release`) once the token is valid
-  - finds an active pre-registered/user-row by Google subject
+  - finds an active user by Google subject, or by verified email when `googleSub` is still null and binds the subject on first login
   - revokes the previous active session for that user
   - creates access and refresh JWTs
   - persists refresh session state
@@ -122,6 +122,7 @@ Current repository/service ports:
 Domain model notes:
 - `AuthUser` represents a local authenticated/pre-registered user
 - The canonical user identifier is now a UUID string (`userId`)
+- `googleSub` may be null until the first successful Google login binds it from the verified `id_token`
 - `RefreshTokenSession` tracks refresh token lifecycle and revocation state
 - `TokenPair` models issued access/refresh token output
 - `LoginAttemptKey` is built only from a hashed client address or a Google subject, never from client-declared data
@@ -170,7 +171,8 @@ Current persistence substructure:
 #### `PostgresAuthUserRepositoryAdapter`
 - Reads active auth users from PostgreSQL
 - Maps the DB row to the domain `AuthUser`
-- Supports lookup by Google subject and by user id
+- Supports lookup by Google subject, email and user id
+- Binds `googleSub` on first login when the row still has none
 
 #### `RedisRefreshTokenSessionRepositoryAdapter`
 - Stores refresh token sessions in Redis with TTL
@@ -186,7 +188,8 @@ Current persistence substructure:
 #### `InMemoryAuthUserRepositoryAdapter`
 - Loads pre-registered users from `PreRegisteredUsersProperties`
 - Stores them in memory for the `local` profile
-- Supports lookup by Google subject and by user id
+- Supports lookup by Google subject, email and user id
+- Binds `googleSub` on first login when the row still has none
 - Returns only active users
 
 #### `InMemoryRefreshTokenSessionRepositoryAdapter`
@@ -249,7 +252,7 @@ Implication for Auth:
 - Input: Google `id_token`
 - Verification: `GoogleIdentityVerifier`
 - Throttling: `LoginAttemptRepository`
-- User lookup: `AuthUserRepository.findActiveByGoogleSub`
+- User lookup: `findActiveByGoogleSub`, else `findActiveByEmail` + optional `bindGoogleSub`
 - Single-session enforcement: `RefreshTokenSessionRepository.revokeByUserId`
 - Token generation: `JwtTokenService.createAccessToken` and `createRefreshToken`
 - Session persistence: `RefreshTokenSessionRepository.save`
@@ -295,7 +298,8 @@ Implication for Auth:
 ## Current User Strategy
 - Authentication is limited to pre-registered users in `local` and PostgreSQL-backed users in non-local profiles
 - `PreRegisteredUsersProperties` holds the local allow-list
-- A user is considered valid only if their Google subject matches and they are active
+- Provisioning may omit `googleSub` (email allow-list); the first verified Google login binds it
+- A user is valid when active and either the Google subject matches or the verified email matches an unbound row
 
 ## Guardrails for Future Changes
 - Keep controllers thin

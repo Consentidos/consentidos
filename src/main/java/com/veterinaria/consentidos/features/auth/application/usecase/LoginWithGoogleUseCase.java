@@ -59,8 +59,7 @@ public class LoginWithGoogleUseCase {
         LoginAttemptKey account = LoginAttemptKey.forAccount(identity.sub());
         reserve(account, loginAttemptPolicies.account());
 
-        AuthUser user = authUserRepository.findActiveByGoogleSub(identity.sub())
-            .orElseThrow(() -> new SecurityException("Invalid login credentials"));
+        AuthUser user = resolveUser(identity);
 
         refreshTokenSessionRepository.revokeByUserId(user.userId(), "single_session_replaced");
 
@@ -90,6 +89,24 @@ public class LoginWithGoogleUseCase {
             "Bearer",
             sessionId
         );
+    }
+
+    private AuthUser resolveUser(GoogleIdentity identity) {
+        return authUserRepository.findActiveByGoogleSub(identity.sub())
+            .orElseGet(() -> resolveByVerifiedEmail(identity));
+    }
+
+    private AuthUser resolveByVerifiedEmail(GoogleIdentity identity) {
+        AuthUser user = authUserRepository.findActiveByEmail(identity.email())
+            .orElseThrow(() -> new SecurityException("Invalid login credentials"));
+
+        if (user.googleSub() == null) {
+            return authUserRepository.bindGoogleSub(user.userId(), identity.sub());
+        }
+        if (user.googleSub().equals(identity.sub())) {
+            return user;
+        }
+        throw new SecurityException("Invalid login credentials");
     }
 
     private void reserve(LoginAttemptKey key, LoginAttemptPolicy policy) {

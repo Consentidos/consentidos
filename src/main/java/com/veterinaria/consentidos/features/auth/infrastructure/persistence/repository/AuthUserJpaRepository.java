@@ -9,6 +9,8 @@ import java.util.UUID;
 public interface AuthUserJpaRepository extends JpaRepository<AuthUserJpaEntity, UUID> {
     Optional<AuthUserJpaEntity> findByGoogleSubAndActiveTrue(String googleSub);
 
+    Optional<AuthUserJpaEntity> findByEmailIgnoreCaseAndActiveTrue(String email);
+
     Optional<AuthUserJpaEntity> findByIdAndActiveTrue(UUID id);
 }
 

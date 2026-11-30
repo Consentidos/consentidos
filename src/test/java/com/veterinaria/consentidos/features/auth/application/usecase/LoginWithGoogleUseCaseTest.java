@@ -110,6 +110,7 @@ class LoginWithGoogleUseCaseTest {
         when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
         when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
+        when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.empty());
 
         assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
 
@@ -128,6 +129,7 @@ class LoginWithGoogleUseCaseTest {
         assertThrows(LoginTemporarilyBlockedException.class, () -> useCase.execute(COMMAND));
 
         verify(authUserRepository, never()).findActiveByGoogleSub(any());
+        verify(authUserRepository, never()).findActiveByEmail(any());
     }
 
     @Test
@@ -136,12 +138,14 @@ class LoginWithGoogleUseCaseTest {
         when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
         when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
+        when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.empty());
 
         SecurityException ex = assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
 
         assertEquals("Invalid login credentials", ex.getMessage());
         verify(loginAttemptRepository, never()).release(ACCOUNT);
         verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
+        verify(authUserRepository, never()).bindGoogleSub(any(), any());
     }
 
     @Test
@@ -164,12 +168,54 @@ class LoginWithGoogleUseCaseTest {
         assertEquals("Bearer", pair.tokenType());
         verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
         verify(refreshTokenSessionRepository).save(any());
+        verify(authUserRepository, never()).findActiveByEmail(any());
+        verify(authUserRepository, never()).bindGoogleSub(any(), any());
         InOrder order = inOrder(loginAttemptRepository);
         order.verify(loginAttemptRepository).acquire(ADDRESS, ADDRESS_POLICY);
         order.verify(loginAttemptRepository).release(ADDRESS);
         order.verify(loginAttemptRepository).acquire(ACCOUNT, ACCOUNT_POLICY);
         order.verify(loginAttemptRepository).clear(ACCOUNT);
         verifyNoMoreInteractions(loginAttemptRepository);
+    }
+
+    @Test
+    void anEmailOnlyUserShouldBindGoogleSubOnFirstLogin() {
+        Instant now = Instant.now();
+        AuthUser unbound = new AuthUser("user-1", null, "user@mail.com", "User", true);
+        AuthUser bound = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
+        when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.of(unbound));
+        when(authUserRepository.bindGoogleSub("user-1", "sub-1")).thenReturn(bound);
+        when(jwtTokenService.createAccessToken(eq(bound), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("access", now.plusSeconds(900), "a-1"));
+        when(jwtTokenService.createRefreshToken(eq(bound), any(String.class), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("refresh", now.plusSeconds(3600), "r-1"));
+
+        TokenPair pair = useCase.execute(COMMAND);
+
+        assertEquals("access", pair.accessToken());
+        verify(authUserRepository).bindGoogleSub("user-1", "sub-1");
+        verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
+        verify(loginAttemptRepository).clear(ACCOUNT);
+    }
+
+    @Test
+    void anEmailUserBoundToAnotherGoogleSubShouldFail() {
+        AuthUser other = new AuthUser("user-1", "other-sub", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
+        when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.of(other));
+
+        SecurityException ex = assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+
+        assertEquals("Invalid login credentials", ex.getMessage());
+        verify(authUserRepository, never()).bindGoogleSub(any(), any());
+        verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
     }
 
     @Test

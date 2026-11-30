@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,40 +18,90 @@ import java.util.concurrent.ConcurrentHashMap;
 public class InMemoryAuthUserRepositoryAdapter implements AuthUserRepository {
 
     private final Map<String, AuthUser> byGoogleSub = new ConcurrentHashMap<>();
+    private final Map<String, AuthUser> byEmail = new ConcurrentHashMap<>();
     private final Map<String, AuthUser> byUserId = new ConcurrentHashMap<>();
 
     public InMemoryAuthUserRepositoryAdapter(PreRegisteredUsersProperties properties) {
         properties.getPreRegistered().forEach(user -> {
-            String userId = UUID.nameUUIDFromBytes(("auth-user:" + user.getGoogleSub()).getBytes(StandardCharsets.UTF_8)).toString();
+            String identityKey = user.getGoogleSub() != null && !user.getGoogleSub().isBlank()
+                ? user.getGoogleSub()
+                : user.getEmail();
+            String userId = UUID.nameUUIDFromBytes(
+                ("auth-user:" + identityKey).getBytes(StandardCharsets.UTF_8)
+            ).toString();
             AuthUser authUser = new AuthUser(
                 userId,
-                user.getGoogleSub(),
+                blankToNull(user.getGoogleSub()),
                 user.getEmail(),
                 user.getDisplayName(),
                 user.isActive()
             );
-
-            byGoogleSub.put(authUser.googleSub(), authUser);
-            byUserId.put(authUser.userId(), authUser);
+            index(authUser);
         });
     }
 
     @Override
     public Optional<AuthUser> findActiveByGoogleSub(String googleSub) {
-        AuthUser user = byGoogleSub.get(googleSub);
-        if (user == null || !user.active()) {
-            return Optional.empty();
-        }
-        return Optional.of(user);
+        return activeOf(byGoogleSub.get(googleSub));
+    }
+
+    @Override
+    public Optional<AuthUser> findActiveByEmail(String email) {
+        return activeOf(byEmail.get(normalizeEmail(email)));
     }
 
     @Override
     public Optional<AuthUser> findActiveByUserId(String userId) {
-        AuthUser user = byUserId.get(userId);
+        return activeOf(byUserId.get(userId));
+    }
+
+    @Override
+    public AuthUser bindGoogleSub(String userId, String googleSub) {
+        AuthUser current = byUserId.get(userId);
+        if (current == null || !current.active()) {
+            throw new SecurityException("Invalid login credentials");
+        }
+        if (googleSub.equals(current.googleSub())) {
+            return current;
+        }
+        if (current.googleSub() != null) {
+            throw new SecurityException("Invalid login credentials");
+        }
+        if (byGoogleSub.containsKey(googleSub)) {
+            throw new SecurityException("Invalid login credentials");
+        }
+
+        AuthUser bound = new AuthUser(
+            current.userId(),
+            googleSub,
+            current.email(),
+            current.displayName(),
+            current.active()
+        );
+        index(bound);
+        return bound;
+    }
+
+    private void index(AuthUser authUser) {
+        byUserId.put(authUser.userId(), authUser);
+        byEmail.put(normalizeEmail(authUser.email()), authUser);
+        if (authUser.googleSub() != null) {
+            byGoogleSub.put(authUser.googleSub(), authUser);
+        }
+    }
+
+    private static Optional<AuthUser> activeOf(AuthUser user) {
         if (user == null || !user.active()) {
             return Optional.empty();
         }
         return Optional.of(user);
     }
-}
 
+    private static String normalizeEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+}

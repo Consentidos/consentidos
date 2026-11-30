@@ -2,9 +2,12 @@ package com.veterinaria.consentidos.features.auth.infrastructure.persistence.ada
 
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
+import com.veterinaria.consentidos.features.auth.infrastructure.persistence.entity.AuthUserJpaEntity;
 import com.veterinaria.consentidos.features.auth.infrastructure.persistence.repository.AuthUserJpaRepository;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -22,7 +25,13 @@ public class PostgresAuthUserRepositoryAdapter implements AuthUserRepository {
     @Override
     public Optional<AuthUser> findActiveByGoogleSub(String googleSub) {
         return authUserJpaRepository.findByGoogleSubAndActiveTrue(googleSub)
-            .map(com.veterinaria.consentidos.features.auth.infrastructure.persistence.entity.AuthUserJpaEntity::toDomain);
+            .map(AuthUserJpaEntity::toDomain);
+    }
+
+    @Override
+    public Optional<AuthUser> findActiveByEmail(String email) {
+        return authUserJpaRepository.findByEmailIgnoreCaseAndActiveTrue(email)
+            .map(AuthUserJpaEntity::toDomain);
     }
 
     @Override
@@ -30,11 +39,37 @@ public class PostgresAuthUserRepositoryAdapter implements AuthUserRepository {
         try {
             UUID id = UUID.fromString(userId);
             return authUserJpaRepository.findByIdAndActiveTrue(id)
-                .map(com.veterinaria.consentidos.features.auth.infrastructure.persistence.entity.AuthUserJpaEntity::toDomain);
+                .map(AuthUserJpaEntity::toDomain);
         } catch (IllegalArgumentException ex) {
             return Optional.empty();
         }
     }
+
+    @Override
+    @Transactional
+    public AuthUser bindGoogleSub(String userId, String googleSub) {
+        UUID id;
+        try {
+            id = UUID.fromString(userId);
+        } catch (IllegalArgumentException ex) {
+            throw new SecurityException("Invalid login credentials");
+        }
+
+        AuthUserJpaEntity entity = authUserJpaRepository.findByIdAndActiveTrue(id)
+            .orElseThrow(() -> new SecurityException("Invalid login credentials"));
+
+        if (googleSub.equals(entity.getGoogleSub())) {
+            return entity.toDomain();
+        }
+        if (entity.getGoogleSub() != null) {
+            throw new SecurityException("Invalid login credentials");
+        }
+
+        entity.setGoogleSub(googleSub);
+        try {
+            return authUserJpaRepository.save(entity).toDomain();
+        } catch (DataIntegrityViolationException ex) {
+            throw new SecurityException("Invalid login credentials");
+        }
+    }
 }
-
-

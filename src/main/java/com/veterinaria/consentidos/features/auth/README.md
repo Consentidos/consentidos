@@ -111,7 +111,7 @@ startup without it.
 2. An attempt is reserved for the client address; if the address is blocked the login answers `429`
 3. `GoogleIdentityVerifier` validates the token and checks allowed Google domains; an invalid token keeps the reserved attempt
 4. A valid token gives the address attempt back and reserves one for the Google account (`429` if blocked)
-5. The user is looked up in PostgreSQL or the local in-memory store; a missing user keeps the account attempt
+5. The user is looked up by Google subject, or by verified email when still unbound (`googleSub` null); a missing or conflicting user keeps the account attempt and the first successful email match binds the subject
 6. The previous active session for that user is revoked
 7. Access and refresh JWTs are generated
 8. The refresh session is stored in Redis or memory with TTL

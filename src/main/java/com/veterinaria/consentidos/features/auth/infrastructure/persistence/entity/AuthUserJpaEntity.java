@@ -28,10 +28,10 @@ public class AuthUserJpaEntity {
     @Column(name = "person_id", nullable = false, unique = true)
     private Long personId;
 
-    @Column(name = "google_sub", nullable = false, unique = true, length = 255)
+    @Column(name = "google_sub", unique = true, length = 255)
     private String googleSub;
 
-    @Column(name = "email", nullable = false, length = 255)
+    @Column(name = "email", nullable = false, unique = true, length = 255)
     private String email;
 
     @Column(name = "display_name", nullable = false, length = 255)
