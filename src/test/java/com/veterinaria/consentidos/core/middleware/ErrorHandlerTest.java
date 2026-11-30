@@ -5,13 +5,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
+
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -98,7 +105,7 @@ class ErrorHandlerTest {
         when(webRequest.getDescription(false)).thenReturn("uri=/test/path");
         
         // Act
-        ResponseEntity<Map<String, Object>> response = errorHandler.handleRuntimeException(exception, webRequest);
+        ResponseEntity<Map<String, Object>> response = errorHandler.handleGenericException(exception, webRequest);
         
         // Assert
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
@@ -108,6 +115,27 @@ class ErrorHandlerTest {
         assertEquals("Internal Server Error", body.get("error"));
         assertEquals("An unexpected error occurred", body.get("message"));
         assertEquals("/test/path", body.get("path"));
+        assertNotNull(body.get("timestamp"));
+    }
+
+    @Test
+    @DisplayName("Should handle security exceptions correctly")
+    void testHandleSecurityException() {
+        // Arrange
+        SecurityException exception = new SecurityException("Invalid credentials");
+        when(webRequest.getDescription(false)).thenReturn("uri=/api/auth/login");
+
+        // Act
+        ResponseEntity<Map<String, Object>> response = errorHandler.handleSecurityException(exception, webRequest);
+
+        // Assert
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertEquals(401, body.get("status"));
+        assertEquals("Unauthorized", body.get("error"));
+        assertEquals("Invalid credentials", body.get("message"));
+        assertEquals("/api/auth/login", body.get("path"));
         assertNotNull(body.get("timestamp"));
     }
     
@@ -130,5 +158,58 @@ class ErrorHandlerTest {
         assertEquals("An unexpected error occurred", body.get("message"));
         assertEquals("/test/path", body.get("path"));
         assertNotNull(body.get("timestamp"));
+    }
+
+    @Test
+    @DisplayName("Should keep the status of framework exceptions that declare one")
+    void testHandleFrameworkExceptionWithStatus() {
+        NoResourceFoundException exception = new NoResourceFoundException(HttpMethod.GET, "api/no-existe");
+        when(webRequest.getDescription(false)).thenReturn("uri=/api/no-existe");
+
+        ResponseEntity<Map<String, Object>> response = errorHandler.handleGenericException(exception, webRequest);
+
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertEquals(404, body.get("status"));
+        assertEquals("Not Found", body.get("error"));
+        assertEquals("Not Found", body.get("message"));
+        assertEquals("/api/no-existe", body.get("path"));
+    }
+
+    @Test
+    @DisplayName("Should answer too many requests with Retry-After when the login is blocked")
+    void testHandleLoginTemporarilyBlocked() {
+        LoginTemporarilyBlockedException exception = new LoginTemporarilyBlockedException(Duration.ofMillis(897_200));
+        when(webRequest.getDescription(false)).thenReturn("uri=/api/auth/login");
+
+        ResponseEntity<Map<String, Object>> response = errorHandler.handleLoginTemporarilyBlocked(exception, webRequest);
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, response.getStatusCode());
+        assertEquals("898", response.getHeaders().getFirst("Retry-After"));
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertEquals(429, body.get("status"));
+        assertEquals("Too Many Requests", body.get("error"));
+        assertEquals("Login temporarily blocked", body.get("message"));
+        assertEquals("/api/auth/login", body.get("path"));
+    }
+
+    @Test
+    @DisplayName("Should answer bad request when the body is missing or unreadable")
+    void testHandleUnreadableBody() {
+        HttpMessageNotReadableException exception = new HttpMessageNotReadableException(
+            "Required request body is missing", new MockHttpInputMessage(new byte[0]));
+        when(webRequest.getDescription(false)).thenReturn("uri=/api/auth/login");
+
+        ResponseEntity<Map<String, Object>> response = errorHandler.handleUnreadableBody(exception, webRequest);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertEquals(400, body.get("status"));
+        assertEquals("Malformed Request", body.get("error"));
+        assertEquals("Request body is missing or unreadable", body.get("message"));
+        assertEquals("/api/auth/login", body.get("path"));
     }
 }

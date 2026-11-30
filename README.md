@@ -48,6 +48,26 @@ This project includes comprehensive testing capabilities with coverage reporting
 ./gradlew test --tests "*Helper*"
 ```
 
+#### Running tests without a local Java ("Pruebas sin Java local")
+
+Any Gradle task can run inside a JDK 17 container; the named volume caches dependencies between runs.
+The Redis adapter tests start a Redis container with Testcontainers, so the JDK container needs the
+Docker socket. `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` is for Docker Desktop; on Linux
+use the Docker bridge gateway (usually `172.17.0.1`):
+
+```shell
+docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle \
+  -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -w /app eclipse-temurin:17-jdk sh ./gradlew test --no-daemon
+
+# Same for the coverage gate
+docker run --rm -v "$PWD":/app -v consentidos-gradle-cache:/root/.gradle \
+  -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -w /app eclipse-temurin:17-jdk sh ./gradlew fullCoverageCheck --no-daemon
+```
+
+Without Docker the Redis tests are skipped and `fullCoverageCheck` falls below its 80% minimum.
+
 #### Test with Coverage Report
 
 ```shell
@@ -113,3 +133,23 @@ Coverage reports are generated using JaCoCo and provide detailed information abo
 - **Reports Generated**: HTML (human-readable) and XML (CI/CD)
 - **Coverage Types**: Line, Branch, Method, and Class coverage
 - **Exclusions**: Application main class and configuration classes
+
+## Glossary
+
+| Term | Code | Meaning |
+|------|------|---------|
+| Person | `Person` (`persons`) | An individual registered by the clinic: names, surnames, sex, birth date and city. |
+| Document type | `DocumentType` (`document_types`) | Catalog entry with a unique code (`CI`, `RUC`, `PASAPORTE`) and a description. |
+| Person document | `person_documents` | An identity document of a person. A person has at most one active document; registering a new one deactivates the previous ones. |
+| Document identifier | `DocumentIdentifier` (`document_identifiers`) | Catalog entry with a unique type and its issuing country. |
+| Auth user | `AuthUser` (`auth_users`) | The account of a person (one per person) linked to a unique Google identity. |
+| Refresh token session | `RefreshTokenSession` | A refresh token issued to an auth user. Only the latest one is active; rotating it revokes the previous one, and only one concurrent rotation can win. |
+| Active session link | `activeTokenByUserId` / `refresh:active-user:{userId}` | The pointer from a user to the refresh token that is currently valid. It is removed only if it still points to the session being revoked, and it never reports a revoked or expired session. |
+| Client address | `request.getRemoteAddr()` | The caller's IP used for the login lockout. `X-Forwarded-For` counts only when `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` lists the proxies in front of the backend. |
+| Profile | `SPRING_PROFILES_ACTIVE` | Required execution mode: `local` (H2 and in-memory adapters) or `dev`/deployed (PostgreSQL and Redis). There is no default. |
+| Login attempt key | `LoginAttemptKey` | What a login limit counts: the client address (hashed) before the token is verified, or the Google account after. Nothing the client declares (device id, user agent) is part of it. |
+| Login attempt reservation | `LoginAttemptRepository.acquire/release/clear` | One indivisible step that decides whether a key is blocked and counts the attempt, so simultaneous requests cannot exceed the limit. A failure keeps its reservation; a valid token gives the address one back; a success clears only the account. A blocked login answers `429` with `Retry-After`. |
+| Login attempt policy | `LoginAttemptPolicy`, `LoginAttemptPolicies` | Threshold, window and lockout for a key kind: `AUTH_LOGIN_ATTEMPTS_ADDRESS_MAX` (default 20) per address and `AUTH_LOGIN_ATTEMPTS_MAX` (default 3) per account, sharing the window and lockout. |
+| Allowed origin | `AllowedOrigins` | An exact `http(s)://host[:port]` origin accepted for cross-origin browser calls, read from `CORS_ALLOWED_ORIGINS`. Wildcards are rejected. |
+| Health status | `GET /api/health` | The global availability of the backend: only `{"status":"UP"}` or `{"status":"DOWN"}`, without component details. |
+| Correlation ID | `X-Correlation-ID` | Identifier of a request, taken from the request header or generated, and returned in the response for tracing. |

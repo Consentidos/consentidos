@@ -2,8 +2,12 @@ package com.veterinaria.consentidos.core.middleware;
 
 import com.veterinaria.consentidos.features.person.domain.exception.PersonAlreadyExistsException;
 import com.veterinaria.consentidos.features.person.domain.exception.PersonNotFoundException;
+import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -93,38 +97,82 @@ public class ErrorHandler {
 
         return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
     }
-    
+
     /**
-     * Handles runtime exceptions
+     * Handles authentication and authorization related exceptions
      */
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<Map<String, Object>> handleRuntimeException(
-            RuntimeException ex, WebRequest request) {
-        
+    @ExceptionHandler(SecurityException.class)
+    public ResponseEntity<Map<String, Object>> handleSecurityException(
+            SecurityException ex, WebRequest request) {
+
         Map<String, Object> response = createErrorResponse(
-            HttpStatus.INTERNAL_SERVER_ERROR,
-            "Internal Server Error",
-            "An unexpected error occurred",
+            HttpStatus.UNAUTHORIZED,
+            "Unauthorized",
+            ex.getMessage(),
             request
         );
-        
-        return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+
+        return new ResponseEntity<>(response, HttpStatus.UNAUTHORIZED);
     }
     
     /**
-     * Handles all other exceptions
+     * Handles a login blocked by the attempt limit: 429 and how long to wait
+     */
+    @ExceptionHandler(LoginTemporarilyBlockedException.class)
+    public ResponseEntity<Map<String, Object>> handleLoginTemporarilyBlocked(
+            LoginTemporarilyBlockedException ex, WebRequest request) {
+
+        Map<String, Object> response = createErrorResponse(
+            HttpStatus.TOO_MANY_REQUESTS,
+            "Too Many Requests",
+            ex.getMessage(),
+            request
+        );
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()))
+            .body(response);
+    }
+
+    /**
+     * Handles a missing or unparseable request body
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadableBody(
+            HttpMessageNotReadableException ex, WebRequest request) {
+
+        Map<String, Object> response = createErrorResponse(
+            HttpStatus.BAD_REQUEST,
+            "Malformed Request",
+            "Request body is missing or unreadable",
+            request
+        );
+
+        return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * Handles all other exceptions. Spring MVC exceptions that declare their own status
+     * (unknown route, unsupported method, missing header...) keep it; the rest are 500.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGenericException(
             Exception ex, WebRequest request) {
-        
+
+        if (ex instanceof ErrorResponse errorResponse) {
+            HttpStatus status = HttpStatus.valueOf(errorResponse.getStatusCode().value());
+            Map<String, Object> response = createErrorResponse(
+                status, status.getReasonPhrase(), status.getReasonPhrase(), request);
+            return new ResponseEntity<>(response, status);
+        }
+
         Map<String, Object> response = createErrorResponse(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "Internal Server Error",
             "An unexpected error occurred",
             request
         );
-        
+
         return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
     }
     

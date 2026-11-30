@@ -76,23 +76,6 @@ public class RequestInterceptor implements HandlerInterceptor {
     }
     
     /**
-     * Extracts client IP address from request
-     */
-    public static String getClientIpAddress(HttpServletRequest request) {
-        String xForwardedFor = request.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.isEmpty()) {
-            return xForwardedFor.split(",")[0].trim();
-        }
-        
-        String xRealIp = request.getHeader("X-Real-IP");
-        if (xRealIp != null && !xRealIp.isEmpty()) {
-            return xRealIp;
-        }
-        
-        return request.getRemoteAddr();
-    }
-    
-    /**
      * Checks if request is from a health check endpoint
      */
     public static boolean isHealthCheckRequest(HttpServletRequest request) {
