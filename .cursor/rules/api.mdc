@@ -1,0 +1,19 @@
+---
+description: REST controller, DTO, validation and error-contract rules for backend endpoints
+globs: "src/main/java/**/presentation/**,src/main/java/**/core/middleware/**"
+alwaysApply: false
+---
+
+# HTTP API
+
+- Every endpoint lives under `/api/<resource>`; resources are plural nouns (`/api/persons`).
+- New request/response types are records with Bean Validation (`@NotBlank`, `@Size`, ...); the controller uses `@Valid`. Never expose JPA entities or internal ids the client should not see.
+- Status codes: 201 create (with the resource), 200 read/update, 204 without body, 400 validation, 401 unauthenticated, 403 forbidden, 404 missing, 409 conflict.
+- Errors come from `core/middleware/ErrorHandler`, a map with `timestamp`, `status`, `error`, `message`, `path` and, for validation, `errors` (field -> message). Today it maps: invalid body -> 400 (`Validation Failed`), `IllegalArgumentException` -> 400, `PersonNotFoundException` -> 404, `PersonAlreadyExistsException` -> 409, anything else -> 500 with a generic message.
+- `ErrorHandler` imports `person` exceptions (legacy coupling). For a new feature, map its exceptions in a `@RestControllerAdvice` under that feature's `presentation/advice`, ordered above the global handler, returning the same map. Do not add feature imports to `ErrorHandler`.
+- `RequestInterceptor` implements reading or generating `X-Correlation-ID`, echoing it and request logging, but is not yet registered with MVC, so this behavior is not active. `ResponseInterceptor` passes bodies through unchanged. Features never re-implement either.
+- Never log request bodies, tokens or secrets; error messages must be safe to show a client and never include stack traces.
+- Paged lists return `PagedResult`. Define filters and ordering only when the use case needs them.
+- A controller method is mapping only: `dto -> command -> useCase.execute -> dto`.
+- Any change to path, payload, status or error is a contract change: update `specs/<feature>/contracts/` (workspace) and the feature rule in the same change, and keep it backward-compatible.
+- A new controller needs a `@WebMvcTest` test (as in `PersonControllerTest`) covering success, validation error and each mapped exception.
