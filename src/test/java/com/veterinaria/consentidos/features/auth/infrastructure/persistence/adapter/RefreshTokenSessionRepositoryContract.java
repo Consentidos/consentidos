@@ -60,6 +60,19 @@ abstract class RefreshTokenSessionRepositoryContract {
 
         assertTrue(repository.findByTokenId("missing").isEmpty());
         assertTrue(repository.findActiveByUserId("nobody").isEmpty());
+        assertTrue(repository.findActiveBySessionId("missing-session").isEmpty());
+    }
+
+    @Test
+    void shouldFindActiveSessionBySessionIdAndClearOnRevoke() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        assertEquals("token-1", repository.findActiveBySessionId("session-1").orElseThrow().tokenId());
+
+        repository.revoke("token-1", "logout");
+
+        assertTrue(repository.findActiveBySessionId("session-1").isEmpty());
     }
 
     @Test

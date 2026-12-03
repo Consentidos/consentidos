@@ -31,9 +31,16 @@ public class ApiCorsConfiguration {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(allowedOrigins.values());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Device-Id", "X-Correlation-ID"));
+        cors.setAllowedHeaders(List.of(
+            "Authorization",
+            "Content-Type",
+            "X-Device-Id",
+            "X-Correlation-ID",
+            "X-Token-CSRF"
+        ));
         cors.setExposedHeaders(List.of("X-Correlation-ID", "Retry-After"));
-        cors.setAllowCredentials(false);
+        // Session cookie auth (spec 003): credentials required when origins are configured.
+        cors.setAllowCredentials(true);
         return cors;
     }
 }

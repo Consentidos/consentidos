@@ -1,0 +1,123 @@
+package com.veterinaria.consentidos.features.auth.presentation.filter;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
+import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport.CsrfValidationException;
+import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Protects {@code /api/**} with the opaque session cookie; requires CSRF on mutating methods.
+ * Registered via {@link AuthSessionFilterConfiguration} so {@code @WebMvcTest} slices do not
+ * pick it up unless imported.
+ */
+public class SessionAuthenticationFilter extends OncePerRequestFilter {
+
+	public static final String SESSION_ATTRIBUTE = "consentidos.auth.session";
+
+	/** Health, login, and auth mutations that enforce cookie/CSRF inside AuthController. */
+	private static final Set<String> SKIP_EXACT = Set.of(
+		"/api/health",
+		"/api/auth/login",
+		"/api/auth/refresh",
+		"/api/auth/logout"
+	);
+
+	private final RefreshTokenSessionRepository refreshTokenSessionRepository;
+	private final AuthSessionCookieSupport sessionCookieSupport;
+	private final AuthCsrfSupport csrfSupport;
+	private final ObjectMapper objectMapper;
+
+	public SessionAuthenticationFilter(
+		RefreshTokenSessionRepository refreshTokenSessionRepository,
+		AuthSessionCookieSupport sessionCookieSupport,
+		AuthCsrfSupport csrfSupport,
+		ObjectMapper objectMapper
+	) {
+		this.refreshTokenSessionRepository = refreshTokenSessionRepository;
+		this.sessionCookieSupport = sessionCookieSupport;
+		this.csrfSupport = csrfSupport;
+		this.objectMapper = objectMapper;
+	}
+
+	@Override
+	protected boolean shouldNotFilter(HttpServletRequest request) {
+		if (HttpMethod.OPTIONS.matches(request.getMethod())) {
+			return true;
+		}
+		String path = request.getRequestURI();
+		return SKIP_EXACT.contains(path);
+	}
+
+	@Override
+	protected void doFilterInternal(
+		HttpServletRequest request,
+		HttpServletResponse response,
+		FilterChain filterChain
+	) throws ServletException, IOException {
+		Optional<String> sessionId = sessionCookieSupport.read(request);
+		if (sessionId.isEmpty()) {
+			writeError(response, request, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", "Authentication required");
+			return;
+		}
+
+		Optional<RefreshTokenSession> session = refreshTokenSessionRepository.findActiveBySessionId(sessionId.get());
+		if (session.isEmpty()) {
+			sessionCookieSupport.clear(response);
+			writeError(response, request, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", "Authentication required");
+			return;
+		}
+
+		if (isMutating(request.getMethod())) {
+			try {
+				csrfSupport.requireValid(request);
+			} catch (CsrfValidationException ex) {
+				writeError(response, request, HttpServletResponse.SC_FORBIDDEN, "Forbidden", ex.getMessage());
+				return;
+			}
+		}
+
+		request.setAttribute(SESSION_ATTRIBUTE, session.get());
+		filterChain.doFilter(request, response);
+	}
+
+	private static boolean isMutating(String method) {
+		return HttpMethod.POST.matches(method)
+			|| HttpMethod.PUT.matches(method)
+			|| HttpMethod.PATCH.matches(method)
+			|| HttpMethod.DELETE.matches(method);
+	}
+
+	private void writeError(
+		HttpServletResponse response,
+		HttpServletRequest request,
+		int status,
+		String error,
+		String message
+	) throws IOException {
+		response.setStatus(status);
+		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		Map<String, Object> body = new HashMap<>();
+		body.put("timestamp", LocalDateTime.now().toString());
+		body.put("status", status);
+		body.put("error", error);
+		body.put("message", message);
+		body.put("path", request.getRequestURI());
+		objectMapper.writeValue(response.getOutputStream(), body);
+	}
+}

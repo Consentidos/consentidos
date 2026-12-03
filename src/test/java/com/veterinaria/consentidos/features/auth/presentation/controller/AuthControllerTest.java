@@ -4,153 +4,215 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.veterinaria.consentidos.features.auth.application.command.LoginWithGoogleCommand;
 import com.veterinaria.consentidos.features.auth.application.command.LogoutCommand;
 import com.veterinaria.consentidos.features.auth.application.command.RefreshSessionCommand;
+import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.LoginWithGoogleUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.LogoutUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.RefreshSessionUseCase;
-import com.veterinaria.consentidos.features.auth.domain.entity.TokenPair;
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
+import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
+import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionCookieProperties;
+import com.veterinaria.consentidos.features.auth.presentation.advice.AuthExceptionAdvice;
+import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
+import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import com.veterinaria.consentidos.core.middleware.ErrorHandler;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Duration;
 import java.time.Instant;
-import org.mockito.ArgumentCaptor;
+import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(AuthController.class)
+@WebMvcTest(controllers = AuthController.class)
+@AutoConfigureMockMvc(addFilters = false)
+@EnableConfigurationProperties({AuthSessionCookieProperties.class, AuthCsrfProperties.class})
+@Import({
+	AuthSessionCookieSupport.class,
+	AuthCsrfSupport.class,
+	AuthExceptionAdvice.class,
+	ErrorHandler.class
+})
 class AuthControllerTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+	private static final String CSRF = "X-Token-CSRF";
+	private static final String COOKIE = "consentidos_session";
 
-    @Autowired
-    private ObjectMapper objectMapper;
+	@Autowired
+	private MockMvc mockMvc;
 
-    @MockBean
-    private LoginWithGoogleUseCase loginWithGoogleUseCase;
+	@Autowired
+	private ObjectMapper objectMapper;
 
-    @MockBean
-    private RefreshSessionUseCase refreshSessionUseCase;
+	@MockBean
+	private LoginWithGoogleUseCase loginWithGoogleUseCase;
 
-    @MockBean
-    private LogoutUseCase logoutUseCase;
+	@MockBean
+	private RefreshSessionUseCase refreshSessionUseCase;
 
-    @Test
-    void loginShouldReturnTokenPayload() throws Exception {
-        TokenPair pair = new TokenPair(
-            "access",
-            "refresh",
-            Instant.now().plusSeconds(600),
-            Instant.now().plusSeconds(3600),
-            "Bearer",
-            "session-1"
-        );
-        when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class))).thenReturn(pair);
+	@MockBean
+	private LogoutUseCase logoutUseCase;
 
-        mockMvc.perform(post("/api/auth/login")
-                .header("X-Device-Id", "device-1")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(new LoginBody("token"))))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.accessToken").value("access"))
-            .andExpect(jsonPath("$.refreshToken").value("refresh"))
-            .andExpect(jsonPath("$.tokenType").value("Bearer"))
-            .andExpect(jsonPath("$.sessionId").value("session-1"));
+	@MockBean
+	private GetAuthSessionUseCase getAuthSessionUseCase;
 
-        verify(loginWithGoogleUseCase).execute(any(LoginWithGoogleCommand.class));
-    }
+	@Test
+	void loginShouldReturnSessionPayloadAndSetCookie() throws Exception {
+		Instant expires = Instant.parse("2026-12-08T23:16:21Z");
+		AuthSessionOutcome pair = new AuthSessionOutcome("session-1", expires);
+		when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class))).thenReturn(pair);
 
-    @Test
-    void refreshShouldReturnTokenPayload() throws Exception {
-        TokenPair pair = new TokenPair(
-            "new-access",
-            "new-refresh",
-            Instant.now().plusSeconds(600),
-            Instant.now().plusSeconds(3600),
-            "Bearer",
-            "session-2"
-        );
-        when(refreshSessionUseCase.execute(any(RefreshSessionCommand.class))).thenReturn(pair);
+		mockMvc.perform(post("/api/auth/login")
+				.header("X-Device-Id", "device-1")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(new LoginBody("token"))))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.sessionId").value("session-1"))
+			.andExpect(jsonPath("$.sessionExpiresAt").exists())
+			.andExpect(jsonPath("$.accessToken").doesNotExist())
+			.andExpect(jsonPath("$.refreshToken").doesNotExist())
+			.andExpect(cookie().exists(COOKIE))
+			.andExpect(cookie().httpOnly(COOKIE, true))
+			.andExpect(cookie().path(COOKIE, "/"));
 
-        mockMvc.perform(post("/api/auth/refresh")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(new RefreshBody("refresh-token"))))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.accessToken").value("new-access"))
-            .andExpect(jsonPath("$.refreshToken").value("new-refresh"))
-            .andExpect(jsonPath("$.tokenType").value("Bearer"))
-            .andExpect(jsonPath("$.sessionId").value("session-2"));
+		verify(loginWithGoogleUseCase).execute(any(LoginWithGoogleCommand.class));
+	}
 
-        verify(refreshSessionUseCase).execute(any(RefreshSessionCommand.class));
-    }
+	@Test
+	void refreshShouldReturnSessionPayloadWhenCookieAndCsrfPresent() throws Exception {
+		Instant expires = Instant.parse("2026-12-08T23:16:21Z");
+		AuthSessionOutcome pair = new AuthSessionOutcome("session-2", expires);
+		when(refreshSessionUseCase.execute(any(RefreshSessionCommand.class))).thenReturn(pair);
 
-    @Test
-    void logoutShouldReturnSuccessMessage() throws Exception {
-        mockMvc.perform(post("/api/auth/logout")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(new RefreshBody("refresh-token"))))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.message").value("Session closed successfully"));
+		mockMvc.perform(post("/api/auth/refresh")
+				.header(CSRF, "1")
+				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-2"))
+				.contentType(MediaType.APPLICATION_JSON))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.sessionId").value("session-2"))
+			.andExpect(jsonPath("$.accessToken").doesNotExist())
+			.andExpect(cookie().exists(COOKIE));
 
-        verify(logoutUseCase).execute(any(LogoutCommand.class));
-    }
+		verify(refreshSessionUseCase).execute(new RefreshSessionCommand("session-2"));
+	}
 
-    @Test
-    void aBlockedLoginShouldAnswerTooManyRequestsWithRetryAfter() throws Exception {
-        when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class)))
-            .thenThrow(new LoginTemporarilyBlockedException(Duration.ofSeconds(897)));
+	@Test
+	void refreshShouldRejectMissingCsrf() throws Exception {
+		mockMvc.perform(post("/api/auth/refresh")
+				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-2"))
+				.contentType(MediaType.APPLICATION_JSON))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.message").value("CSRF validation failed"));
+	}
 
-        mockMvc.perform(post("/api/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(new LoginBody("token"))))
-            .andExpect(status().isTooManyRequests())
-            .andExpect(header().string("Retry-After", "897"))
-            .andExpect(jsonPath("$.status").value(429))
-            .andExpect(jsonPath("$.message").value("Login temporarily blocked"));
-    }
+	@Test
+	void logoutShouldClearCookieAndSucceedIdempotently() throws Exception {
+		mockMvc.perform(post("/api/auth/logout")
+				.header(CSRF, "1")
+				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-1"))
+				.contentType(MediaType.APPLICATION_JSON))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value("Session closed successfully"))
+			.andExpect(cookie().maxAge(COOKIE, 0));
 
-    @Test
-    void loginShouldUseTheConnectionAddressIgnoringForwardedHeadersAndDeclaredMetadata() throws Exception {
-        TokenPair pair = new TokenPair(
-            "access",
-            "refresh",
-            Instant.now().plusSeconds(600),
-            Instant.now().plusSeconds(3600),
-            "Bearer",
-            "session-1"
-        );
-        when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class))).thenReturn(pair);
+		verify(logoutUseCase).execute(new LogoutCommand("session-1"));
+	}
 
-        mockMvc.perform(post("/api/auth/login")
-                .header("X-Forwarded-For", "10.0.0.1, 192.168.1.1")
-                .header("X-Real-IP", "10.0.0.2")
-                .header("User-Agent", "JUnit")
-                .header("X-Device-Id", "device-" + System.nanoTime())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(new LoginBody("token"))))
-            .andExpect(status().isOk());
+	@Test
+	void logoutWithoutCookieShouldStillSucceedWhenCsrfValid() throws Exception {
+		mockMvc.perform(post("/api/auth/logout")
+				.header(CSRF, "1")
+				.contentType(MediaType.APPLICATION_JSON))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value("Session closed successfully"));
 
-        ArgumentCaptor<LoginWithGoogleCommand> captor = ArgumentCaptor.forClass(LoginWithGoogleCommand.class);
-        verify(loginWithGoogleUseCase).execute(captor.capture());
-        assertEquals(new LoginWithGoogleCommand("token", "127.0.0.1"), captor.getValue());
-    }
+		verify(logoutUseCase).execute(new LogoutCommand(null));
+	}
 
-    private record LoginBody(String idToken) {
-    }
+	@Test
+	void sessionProbeShouldReportAuthenticatedWhenSessionActive() throws Exception {
+		Instant expires = Instant.parse("2026-12-08T23:16:21Z");
+		when(getAuthSessionUseCase.execute("session-1")).thenReturn(Optional.of(
+			new RefreshTokenSession("token-1", "user-1", "session-1", expires, Instant.now(), null, null)
+		));
 
-    private record RefreshBody(String refreshToken) {
-    }
+		mockMvc.perform(get("/api/auth/session")
+				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-1")))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.authenticated").value(true))
+			.andExpect(jsonPath("$.sessionId").value("session-1"));
+	}
+
+	@Test
+	void sessionProbeShouldRejectMissingCookieWithUnauthorized() throws Exception {
+		mockMvc.perform(get("/api/auth/session"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error").value("Unauthorized"))
+			.andExpect(jsonPath("$.message").value("Authentication required"));
+	}
+
+	@Test
+	void sessionProbeShouldRejectUnknownSessionWithUnauthorized() throws Exception {
+		when(getAuthSessionUseCase.execute("missing")).thenReturn(Optional.empty());
+
+		mockMvc.perform(get("/api/auth/session")
+				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "missing")))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.message").value("Authentication required"));
+	}
+
+	@Test
+	void aBlockedLoginShouldAnswerTooManyRequestsWithRetryAfter() throws Exception {
+		when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class)))
+			.thenThrow(new LoginTemporarilyBlockedException(Duration.ofSeconds(897)));
+
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(new LoginBody("token"))))
+			.andExpect(status().isTooManyRequests())
+			.andExpect(header().string("Retry-After", "897"))
+			.andExpect(jsonPath("$.status").value(429))
+			.andExpect(jsonPath("$.message").value("Login temporarily blocked"));
+	}
+
+	@Test
+	void loginShouldUseTheConnectionAddressIgnoringForwardedHeadersAndDeclaredMetadata() throws Exception {
+		AuthSessionOutcome pair = new AuthSessionOutcome("session-1", Instant.now().plusSeconds(3600));
+		when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class))).thenReturn(pair);
+
+		mockMvc.perform(post("/api/auth/login")
+				.header("X-Forwarded-For", "10.0.0.1, 192.168.1.1")
+				.header("X-Real-IP", "10.0.0.2")
+				.header("User-Agent", "JUnit")
+				.header("X-Device-Id", "device-" + System.nanoTime())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(new LoginBody("token"))))
+			.andExpect(status().isOk());
+
+		ArgumentCaptor<LoginWithGoogleCommand> captor = ArgumentCaptor.forClass(LoginWithGoogleCommand.class);
+		verify(loginWithGoogleUseCase).execute(captor.capture());
+		assertEquals(new LoginWithGoogleCommand("token", "127.0.0.1"), captor.getValue());
+	}
+
+	private record LoginBody(String idToken) {
+	}
 }
-

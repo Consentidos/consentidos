@@ -11,6 +11,12 @@ public interface RefreshTokenSessionRepository {
 
     Optional<RefreshTokenSession> findActiveByUserId(String userId);
 
+    /**
+     * Active (non-revoked, non-expired) session whose logical {@code sessionId} matches the
+     * opaque browser cookie value.
+     */
+    Optional<RefreshTokenSession> findActiveBySessionId(String sessionId);
+
     void revoke(String tokenId, String reason);
 
     void revokeByUserId(String userId, String reason);

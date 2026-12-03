@@ -7,7 +7,7 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptDecis
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
-import com.veterinaria.consentidos.features.auth.domain.entity.TokenPair;
+import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
@@ -156,16 +156,12 @@ class LoginWithGoogleUseCaseTest {
         when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
         when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
-        when(jwtTokenService.createAccessToken(eq(user), any(String.class)))
-            .thenReturn(new JwtTokenService.SignedToken("access", now.plusSeconds(900), "a-1"));
         when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
             .thenReturn(new JwtTokenService.SignedToken("refresh", now.plusSeconds(3600), "r-1"));
 
-        TokenPair pair = useCase.execute(COMMAND);
+        AuthSessionOutcome pair = useCase.execute(COMMAND);
 
-        assertEquals("access", pair.accessToken());
-        assertEquals("refresh", pair.refreshToken());
-        assertEquals("Bearer", pair.tokenType());
+        assertEquals(now.plusSeconds(3600), pair.sessionExpiresAt());
         verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
         verify(refreshTokenSessionRepository).save(any());
         verify(authUserRepository, never()).findActiveByEmail(any());
@@ -189,14 +185,12 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.of(unbound));
         when(authUserRepository.bindGoogleSub("user-1", "sub-1")).thenReturn(bound);
-        when(jwtTokenService.createAccessToken(eq(bound), any(String.class)))
-            .thenReturn(new JwtTokenService.SignedToken("access", now.plusSeconds(900), "a-1"));
         when(jwtTokenService.createRefreshToken(eq(bound), any(String.class), any(String.class)))
             .thenReturn(new JwtTokenService.SignedToken("refresh", now.plusSeconds(3600), "r-1"));
 
-        TokenPair pair = useCase.execute(COMMAND);
+        AuthSessionOutcome pair = useCase.execute(COMMAND);
 
-        assertEquals("access", pair.accessToken());
+        assertEquals(now.plusSeconds(3600), pair.sessionExpiresAt());
         verify(authUserRepository).bindGoogleSub("user-1", "sub-1");
         verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
         verify(loginAttemptRepository).clear(ACCOUNT);

@@ -35,7 +35,7 @@ class ApiCorsConfigurationTest {
                     .header("Access-Control-Request-Headers", "Authorization, X-Device-Id"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
-                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
         }
 
         @Test
@@ -48,12 +48,12 @@ class ApiCorsConfigurationTest {
         }
 
         @Test
-        void actualRequestExposesTheCorrelationIdAndRetryAfterWithoutCredentials() throws Exception {
+        void actualRequestExposesTheCorrelationIdAndRetryAfterWithCredentials() throws Exception {
             mockMvc.perform(get("/api/health").header("Origin", ALLOWED))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
                 .andExpect(header().string("Access-Control-Expose-Headers", "X-Correlation-ID, Retry-After"))
-                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
         }
     }
 

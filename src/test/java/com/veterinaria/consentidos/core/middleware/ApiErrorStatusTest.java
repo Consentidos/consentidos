@@ -21,12 +21,13 @@ class ApiErrorStatusTest {
     private MockMvc mockMvc;
 
     @Test
-    void unknownApiRouteAnswersNotFoundAsJson() throws Exception {
+    void unknownApiRouteWithoutSessionAnswersUnauthorizedAsJson() throws Exception {
+        // Session filter protects /api/** before MVC routing; anonymous callers get 401.
         mockMvc.perform(get("/api/no-existe"))
-            .andExpect(status().isNotFound())
+            .andExpect(status().isUnauthorized())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-            .andExpect(jsonPath("$.status").value(404))
-            .andExpect(jsonPath("$.error").value("Not Found"));
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.error").value("Unauthorized"));
     }
 
     @Test

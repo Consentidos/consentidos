@@ -98,27 +98,25 @@ En la configuración de `ConsentidosApplication`:
 - Carga las variables del `.env` manualmente o con plugin tipo EnvFile
 - Presiona `Debug`
 
-## 5) Probar login
+## 5) Probar login (cookie de sesión; sin JWT en el body)
+
+Requires Redis (`AUTH_REDIS_*`). Response: `sessionId` + `sessionExpiresAt` + `Set-Cookie`.
 
 **Via Kong (Docker)**
 
 ```bash
-curl --location 'http://localhost:8000/api/auth/login' \
-  --header 'Content-Type: application/json' \
-  --data '{
-    "idToken": "PEGA_AQUI_EL_ID_TOKEN"
-  }'
+curl -sS -c /tmp/consentidos.jar -X POST 'http://localhost:8000/api/auth/login' \
+  -H 'Content-Type: application/json' \
+  -d '{"idToken":"PEGA_AQUI_EL_ID_TOKEN"}'
+
+curl -sS -b /tmp/consentidos.jar 'http://localhost:8000/api/auth/session'
+# sin jar → 401 Authentication required
 ```
 
-**Via IntelliJ / puerto directo**
+**Via IntelliJ / puerto directo** (mismo patrón con `http://localhost:8080`).
 
-```bash
-curl --location 'http://localhost:8080/api/auth/login' \
-  --header 'Content-Type: application/json' \
-  --data '{
-    "idToken": "PEGA_AQUI_EL_ID_TOKEN"
-  }'
-```
+Refresh / logout need Custom Request Header `X-Token-CSRF: 1` and the cookie jar. Full guide:
+[docs/login-test.md](../../docs/login-test.md).
 
 ## 6) Seed manual de usuario auth (PostgreSQL / perfil `dev`)
 
