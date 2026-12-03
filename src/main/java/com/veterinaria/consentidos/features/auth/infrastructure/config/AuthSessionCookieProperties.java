@@ -8,18 +8,16 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "auth.session")
 public class AuthSessionCookieProperties {
 
+	private static final String DEFAULT_COOKIE_NAME = "__Host-consentidos_session";
+
 	private final String cookieName;
-	private final boolean secure;
+	private final boolean cookieSecure;
 
 	public AuthSessionCookieProperties(
-		@DefaultValue("__Host-consentidos_session") String cookieName,
-		@DefaultValue("true") boolean secure
+		@DefaultValue(DEFAULT_COOKIE_NAME) String cookieName,
+		@DefaultValue("true") boolean cookieSecure
 	) {
-		this.cookieName = blankToDefault(cookieName, "__Host-consentidos_session");
-		this.secure = secure;
-	}
-
-	private static String blankToDefault(String value, String fallback) {
-		return value == null || value.isBlank() ? fallback : value.trim();
+		this.cookieName = cookieName == null || cookieName.isBlank() ? DEFAULT_COOKIE_NAME : cookieName.trim();
+		this.cookieSecure = cookieSecure;
 	}
 }

@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.lang.NonNull;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -23,8 +24,9 @@ import java.util.Set;
 
 /**
  * Protects {@code /api/**} with the opaque session cookie; requires CSRF on mutating methods.
- * Registered via {@link AuthSessionFilterConfiguration} so {@code @WebMvcTest} slices do not
- * pick it up unless imported.
+ * Registered via
+ * {@link com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionFilterConfiguration}
+ * so {@code @WebMvcTest} slices do not pick it up unless imported.
  */
 public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
@@ -66,9 +68,9 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
 	@Override
 	protected void doFilterInternal(
-		HttpServletRequest request,
-		HttpServletResponse response,
-		FilterChain filterChain
+		@NonNull HttpServletRequest request,
+		@NonNull HttpServletResponse response,
+		@NonNull FilterChain filterChain
 	) throws ServletException, IOException {
 		Optional<String> sessionId = sessionCookieSupport.read(request);
 		if (sessionId.isEmpty()) {

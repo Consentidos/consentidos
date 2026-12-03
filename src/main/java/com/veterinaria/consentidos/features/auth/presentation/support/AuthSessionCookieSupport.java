@@ -25,10 +25,6 @@ public class AuthSessionCookieSupport {
 		this.properties = properties;
 	}
 
-	public String cookieName() {
-		return properties.getCookieName();
-	}
-
 	public void write(HttpServletResponse response, String sessionId, Instant sessionExpiresAt) {
 		long maxAgeSeconds = Math.max(1L, Duration.between(Instant.now(), sessionExpiresAt).getSeconds());
 		response.addHeader(HttpHeaders.SET_COOKIE, buildCookie(sessionId, maxAgeSeconds).toString());
@@ -53,7 +49,7 @@ public class AuthSessionCookieSupport {
 	private ResponseCookie buildCookie(String value, long maxAgeSeconds) {
 		return ResponseCookie.from(properties.getCookieName(), value)
 			.httpOnly(true)
-			.secure(properties.isSecure())
+			.secure(properties.isCookieSecure())
 			.sameSite("Strict")
 			.path("/")
 			.maxAge(maxAgeSeconds)

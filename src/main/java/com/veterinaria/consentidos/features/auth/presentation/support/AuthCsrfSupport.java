@@ -19,10 +19,6 @@ public class AuthCsrfSupport {
 		this.properties = properties;
 	}
 
-	public String headerName() {
-		return properties.getHeaderName();
-	}
-
 	public void requireValid(HttpServletRequest request) {
 		String value = request.getHeader(properties.getHeaderName());
 		if (!properties.getHeaderValue().equals(value)) {

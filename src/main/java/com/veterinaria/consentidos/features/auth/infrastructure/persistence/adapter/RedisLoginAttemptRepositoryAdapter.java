@@ -80,7 +80,7 @@ public class RedisLoginAttemptRepositoryAdapter implements LoginAttemptRepositor
 
     @Override
     public void release(LoginAttemptKey key) {
-        connection.sync().eval(RELEASE_SCRIPT, ScriptOutputType.INTEGER, new String[] {redisKey(key)});
+		connection.sync().eval(RELEASE_SCRIPT, ScriptOutputType.INTEGER, redisKey(key));
     }
 
     @Override
