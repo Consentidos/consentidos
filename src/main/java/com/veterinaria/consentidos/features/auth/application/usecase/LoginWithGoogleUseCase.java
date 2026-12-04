@@ -61,11 +61,10 @@ public class LoginWithGoogleUseCase {
 
         AuthUser user = resolveUser(identity);
 
-        refreshTokenSessionRepository.revokeByUserId(user.userId(), "single_session_replaced");
-
         String sessionId = UUID.randomUUID().toString();
         String refreshTokenId = UUID.randomUUID().toString();
         // Opaque refresh id + TTL only (no JWT leaves the server; cookie is the browser credential).
+        // save() atomically replaces any previous active session for this user (single-session).
         JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(user, sessionId, refreshTokenId);
 
         refreshTokenSessionRepository.save(new RefreshTokenSession(

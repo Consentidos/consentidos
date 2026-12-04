@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -22,23 +23,67 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	private static final String SESSION_PREFIX = "refresh:session:";
 	private static final String ACTIVE_USER_PREFIX = "refresh:active-user:";
 	private static final String BY_SESSION_PREFIX = "refresh:by-session:";
+	private static final String REPLACE_REASON = "single_session_replaced";
 
 	/** Deletes the key only while it still holds the given value, as one atomic server-side step. */
 	private static final String DELETE_IF_EQUALS_SCRIPT =
 		"if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
 	/**
-	 * Writes the session hash, its TTL, the active-user pointer, and the sessionId→tokenId index
-	 * as one indivisible step.
-	 * KEYS[1]=session, KEYS[2]=active-user, KEYS[3]=by-session;
-	 * ARGV[1]=ttlSeconds, ARGV[2]=tokenId, ARGV[3..]=hash pairs.
+	 * Replaces any previous active session for the user, then writes the new hash and indexes.
+	 * KEYS[1]=session, KEYS[2]=active-user, KEYS[3]=by-session, KEYS[4]=key-prefix;
+	 * ARGV[1]=ttlSeconds, ARGV[2]=tokenId, ARGV[3]=revokedAt, ARGV[4]=replaceReason, ARGV[5..]=hash pairs.
 	 */
 	private static final String SAVE_SCRIPT = """
-		redis.call('HSET', KEYS[1], unpack(ARGV, 3))
+		local previous = redis.call('GET', KEYS[2])
+		if previous and previous ~= false and previous ~= '' and previous ~= ARGV[2] then
+			local prevSessionKey = KEYS[4] .. ':refresh:session:' .. previous
+			local prevSessionId = redis.call('HGET', prevSessionKey, 'sessionId')
+			if prevSessionId and prevSessionId ~= false then
+				redis.call('HSET', prevSessionKey, 'revokedAt', ARGV[3], 'revokedReason', ARGV[4])
+				local prevBySession = KEYS[4] .. ':refresh:by-session:' .. prevSessionId
+				if redis.call('GET', prevBySession) == previous then
+					redis.call('DEL', prevBySession)
+				end
+			end
+		end
+		redis.call('HSET', KEYS[1], unpack(ARGV, 5))
 		redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
 		redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[1]))
 		redis.call('SET', KEYS[3], ARGV[2], 'EX', tonumber(ARGV[1]))
 		return 1
+		""";
+
+	/**
+	 * Resolves cookie sessionId only when the token is still the user's active-user pointer.
+	 * Stale by-session indexes are deleted. Returns the session hash flat pairs, or empty.
+	 * KEYS[1]=by-session, KEYS[2]=key-prefix; ARGV[1]=now ISO-8601.
+	 */
+	private static final String FIND_ACTIVE_BY_SESSION_SCRIPT = """
+		local tokenId = redis.call('GET', KEYS[1])
+		if (not tokenId) or (tokenId == false) or (tokenId == '') then
+			return {}
+		end
+		local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
+		local userId = redis.call('HGET', sessionKey, 'userId')
+		if (not userId) or (userId == false) then
+			redis.call('DEL', KEYS[1])
+			return {}
+		end
+		local activeKey = KEYS[2] .. ':refresh:active-user:' .. userId
+		if redis.call('GET', activeKey) ~= tokenId then
+			redis.call('DEL', KEYS[1])
+			return {}
+		end
+		local revokedAt = redis.call('HGET', sessionKey, 'revokedAt')
+		if revokedAt and revokedAt ~= false and revokedAt ~= '' then
+			return {}
+		end
+		local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
+		if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
+			return {}
+		end
+		return redis.call('HGETALL', sessionKey)
 		""";
 
 	/**
@@ -113,10 +158,12 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	@Override
 	public void save(RefreshTokenSession session) {
 		Map<String, String> hash = toHash(session);
-		String[] args = new String[2 + hash.size() * 2];
+		String[] args = new String[4 + hash.size() * 2];
 		args[0] = Long.toString(ttlSeconds(session.expiresAt()));
 		args[1] = session.tokenId();
-		int index = 2;
+		args[2] = Instant.now().toString();
+		args[3] = REPLACE_REASON;
+		int index = 4;
 		for (Map.Entry<String, String> entry : hash.entrySet()) {
 			args[index++] = entry.getKey();
 			args[index++] = entry.getValue();
@@ -128,7 +175,8 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 			new String[] {
 				sessionKey(session.tokenId()),
 				activeUserKey(session.userId()),
-				bySessionKey(session.sessionId())
+				bySessionKey(session.sessionId()),
+				properties.getKeyPrefix()
 			},
 			args
 		);
@@ -153,10 +201,25 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	}
 
 	@Override
+	@SuppressWarnings("unchecked")
 	public Optional<RefreshTokenSession> findActiveBySessionId(String sessionId) {
-		RedisCommands<String, String> commands = connection.sync();
-		String tokenId = commands.get(bySessionKey(sessionId));
-		return resolveActiveToken(tokenId);
+		if (sessionId == null || sessionId.isBlank()) {
+			return Optional.empty();
+		}
+		Object raw = connection.sync().eval(
+			FIND_ACTIVE_BY_SESSION_SCRIPT,
+			ScriptOutputType.MULTI,
+			new String[] {bySessionKey(sessionId), properties.getKeyPrefix()},
+			Instant.now().toString()
+		);
+		if (!(raw instanceof List<?> list) || list.isEmpty()) {
+			return Optional.empty();
+		}
+		Map<String, String> values = flatListToMap((List<Object>) list);
+		if (values.isEmpty()) {
+			return Optional.empty();
+		}
+		return Optional.of(fromHash(values));
 	}
 
 	@Override
@@ -317,6 +380,18 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 			return null;
 		}
 		return true;
+	}
+
+	private Map<String, String> flatListToMap(List<Object> flat) {
+		Map<String, String> values = new HashMap<>();
+		for (int i = 0; i + 1 < flat.size(); i += 2) {
+			Object key = flat.get(i);
+			Object value = flat.get(i + 1);
+			if (key != null && value != null) {
+				values.put(key.toString(), value.toString());
+			}
+		}
+		return values;
 	}
 
 	private Map<String, String> toHash(RefreshTokenSession session) {

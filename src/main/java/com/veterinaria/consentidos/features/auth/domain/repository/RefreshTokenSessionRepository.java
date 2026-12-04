@@ -5,6 +5,10 @@ import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSessi
 import java.util.Optional;
 
 public interface RefreshTokenSessionRepository {
+    /**
+     * Persists {@code session} as the sole active session for its userId: any previous active
+     * token is revoked and its by-session index cleared in the same atomic step.
+     */
     void save(RefreshTokenSession session);
 
     Optional<RefreshTokenSession> findByTokenId(String tokenId);
@@ -12,8 +16,8 @@ public interface RefreshTokenSessionRepository {
     Optional<RefreshTokenSession> findActiveByUserId(String userId);
 
     /**
-     * Active (non-revoked, non-expired) session whose logical {@code sessionId} matches the
-     * opaque browser cookie value.
+     * Active session for the opaque browser cookie value. Requires the resolved token to also be
+     * the user's {@code active-user} pointer (single-session enforcement).
      */
     Optional<RefreshTokenSession> findActiveBySessionId(String sessionId);
 

@@ -86,6 +86,18 @@ abstract class RefreshTokenSessionRepositoryContract {
     }
 
     @Test
+    void saveShouldRevokeThePreviousActiveSessionForTheSameUser() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-old", 300));
+        repository.save(session("token-new", 300));
+
+        assertTrue(repository.findByTokenId("token-old").orElseThrow().isRevoked());
+        assertEquals("single_session_replaced", repository.findByTokenId("token-old").orElseThrow().revokedReason());
+        assertEquals("token-new", repository.findActiveByUserId("user-1").orElseThrow().tokenId());
+        assertEquals("token-new", repository.findActiveBySessionId("session-1").orElseThrow().tokenId());
+    }
+
+    @Test
     void revokingANonActiveTokenShouldKeepTheActiveOne() {
         RefreshTokenSessionRepository repository = newRepository();
         repository.save(session("token-old", 300));
@@ -192,14 +204,17 @@ abstract class RefreshTokenSessionRepositoryContract {
     }
 
     @Test
-    void concurrentSavesForTheSameUserShouldLeaveOneConsistentActiveSession() throws Exception {
+    void concurrentSavesForTheSameUserShouldLeaveOnlyOneCookieAbleToAuthenticate() throws Exception {
         RefreshTokenSessionRepository repository = newRepository();
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
-                String userId = "user-save-" + i;
-                String tokenA = "a-" + i;
-                String tokenB = "b-" + i;
+                final int repetition = i;
+                String userId = "user-save-" + repetition;
+                String tokenA = "a-" + repetition;
+                String tokenB = "b-" + repetition;
+                String sessionA = "session-" + tokenA;
+                String sessionB = "session-" + tokenB;
                 CyclicBarrier start = new CyclicBarrier(2);
 
                 Future<?> first = executor.submit(() -> {
@@ -215,17 +230,43 @@ abstract class RefreshTokenSessionRepositoryContract {
                 first.get();
                 second.get();
 
-                String active = repository.findActiveByUserId(userId).map(RefreshTokenSession::tokenId).orElse("none");
+                String activeToken = repository.findActiveByUserId(userId).map(RefreshTokenSession::tokenId).orElse("none");
                 assertTrue(
-                    Set.of(tokenA, tokenB).contains(active),
-                    "active must be one of the saved tokens in repetition " + i
+                    Set.of(tokenA, tokenB).contains(activeToken),
+                    "active must be one of the saved tokens in repetition " + repetition
                 );
-                assertTrue(repository.findByTokenId(tokenA).isPresent());
-                assertTrue(repository.findByTokenId(tokenB).isPresent());
+
+                boolean sessionAActive = repository.findActiveBySessionId(sessionA).isPresent();
+                boolean sessionBActive = repository.findActiveBySessionId(sessionB).isPresent();
+                assertEquals(
+                    1,
+                    (sessionAActive ? 1 : 0) + (sessionBActive ? 1 : 0),
+                    "exactly one cookie may authenticate after concurrent logins in repetition " + repetition
+                );
+                if (tokenA.equals(activeToken)) {
+                    assertTrue(sessionAActive);
+                    assertFalse(sessionBActive);
+                    assertTrue(repository.findByTokenId(tokenB).orElseThrow().isRevoked());
+                } else {
+                    assertTrue(sessionBActive);
+                    assertFalse(sessionAActive);
+                    assertTrue(repository.findByTokenId(tokenA).orElseThrow().isRevoked());
+                }
             }
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void replacedSessionCookieMustNotAuthenticateEvenIfHashRemains() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(sessionOf("user-1", "token-a"));
+        repository.save(sessionOf("user-1", "token-b"));
+
+        assertTrue(repository.findActiveBySessionId("session-token-a").isEmpty());
+        assertEquals("token-b", repository.findActiveBySessionId("session-token-b").orElseThrow().tokenId());
+        assertEquals("single_session_replaced", repository.findByTokenId("token-a").orElseThrow().revokedReason());
     }
 
     @Test

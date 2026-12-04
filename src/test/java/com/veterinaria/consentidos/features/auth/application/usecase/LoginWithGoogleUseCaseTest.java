@@ -162,8 +162,8 @@ class LoginWithGoogleUseCaseTest {
         AuthSessionOutcome pair = useCase.execute(COMMAND);
 
         assertEquals(now.plusSeconds(3600), pair.sessionExpiresAt());
-        verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
         verify(refreshTokenSessionRepository).save(any());
+        verify(refreshTokenSessionRepository, never()).revokeByUserId(any(), any());
         verify(authUserRepository, never()).findActiveByEmail(any());
         verify(authUserRepository, never()).bindGoogleSub(any(), any());
         InOrder order = inOrder(loginAttemptRepository);
@@ -192,7 +192,7 @@ class LoginWithGoogleUseCaseTest {
 
         assertEquals(now.plusSeconds(3600), pair.sessionExpiresAt());
         verify(authUserRepository).bindGoogleSub("user-1", "sub-1");
-        verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
+        verify(refreshTokenSessionRepository).save(any());
         verify(loginAttemptRepository).clear(ACCOUNT);
     }
 
