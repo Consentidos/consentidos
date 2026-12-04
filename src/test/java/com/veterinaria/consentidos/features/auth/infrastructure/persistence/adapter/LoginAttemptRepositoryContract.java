@@ -14,6 +14,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -45,6 +46,10 @@ abstract class LoginAttemptRepositoryContract {
         }
     }
 
+    private static void pause(Duration duration) {
+        LockSupport.parkNanos(duration.toNanos());
+    }
+
     @Test
     void theFirstMaxAcquiresShouldBeAllowedAndTheNextBlocked() {
         LoginAttemptRepository repository = newRepository();
@@ -64,7 +69,7 @@ abstract class LoginAttemptRepositoryContract {
         acquireAllowed(repository, KEY, policy, 1);
         Duration first = assertBlocked(repository.acquire(KEY, policy));
 
-        Thread.sleep(80);
+        pause(Duration.ofMillis(80));
         Duration second = assertBlocked(repository.acquire(KEY, policy));
 
         assertTrue(second.compareTo(first) < 0, "the block must keep shrinking, not restart");
@@ -126,7 +131,7 @@ abstract class LoginAttemptRepositoryContract {
         LoginAttemptPolicy policy = policy(2, 200, 10_000);
         acquireAllowed(repository, KEY, policy, 2);
 
-        Thread.sleep(350);
+        pause(Duration.ofMillis(350));
 
         acquireAllowed(repository, KEY, policy, 2);
         assertBlocked(repository.acquire(KEY, policy));
@@ -139,7 +144,7 @@ abstract class LoginAttemptRepositoryContract {
         acquireAllowed(repository, KEY, policy, 1);
         assertBlocked(repository.acquire(KEY, policy));
 
-        Thread.sleep(350);
+        pause(Duration.ofMillis(350));
 
         assertAllowed(repository.acquire(KEY, policy));
     }
@@ -169,7 +174,7 @@ abstract class LoginAttemptRepositoryContract {
             for (int repetition = 0; repetition < 100; repetition++) {
                 LoginAttemptKey key = LoginAttemptKey.forAccount("expiry-" + repetition);
                 assertAllowed(repository.acquire(key, shortLived));
-                Thread.sleep(250);
+                pause(Duration.ofMillis(250));
 
                 CyclicBarrier barrier = new CyclicBarrier(2);
                 List<Future<LoginAttemptDecision>> results = new ArrayList<>();

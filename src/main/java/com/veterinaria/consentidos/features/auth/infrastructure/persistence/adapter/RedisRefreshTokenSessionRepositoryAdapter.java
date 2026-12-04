@@ -31,24 +31,24 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	 * ARGV[1]=ttlSeconds, ARGV[2]=tokenId, ARGV[3]=revokedAt, ARGV[4]=replaceReason, ARGV[5..]=hash pairs.
 	 */
 	private static final String SAVE_SCRIPT = """
-		local previous = redis.call('GET', KEYS[2])
-		if previous and previous ~= false and previous ~= '' and previous ~= ARGV[2] then
-			local prevSessionKey = KEYS[4] .. ':refresh:session:' .. previous
-			local prevSessionId = redis.call('HGET', prevSessionKey, 'sessionId')
-			if prevSessionId and prevSessionId ~= false then
-				redis.call('HSET', prevSessionKey, 'revokedAt', ARGV[3], 'revokedReason', ARGV[4])
-				local prevBySession = KEYS[4] .. ':refresh:by-session:' .. prevSessionId
-				if redis.call('GET', prevBySession) == previous then
-					redis.call('DEL', prevBySession)
-				end
-			end
-		end
-		redis.call('HSET', KEYS[1], unpack(ARGV, 5))
-		redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
-		redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[1]))
-		redis.call('SET', KEYS[3], ARGV[2], 'EX', tonumber(ARGV[1]))
-		return 1
-		""";
+        local previous = redis.call('GET', KEYS[2])
+        if previous and previous ~= false and previous ~= '' and previous ~= ARGV[2] then
+            local prevSessionKey = KEYS[4] .. ':refresh:session:' .. previous
+            local prevSessionId = redis.call('HGET', prevSessionKey, 'sessionId')
+            if prevSessionId and prevSessionId ~= false then
+                redis.call('HSET', prevSessionKey, 'revokedAt', ARGV[3], 'revokedReason', ARGV[4])
+                local prevBySession = KEYS[4] .. ':refresh:by-session:' .. prevSessionId
+                if redis.call('GET', prevBySession) == previous then
+                    redis.call('DEL', prevBySession)
+                end
+            end
+        end
+        redis.call('HSET', KEYS[1], unpack(ARGV, 5))
+        redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+        redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[1]))
+        redis.call('SET', KEYS[3], ARGV[2], 'EX', tonumber(ARGV[1]))
+        return 1
+        """;
 
 	/**
 	 * Resolves cookie sessionId only when the token is still the user's active-user pointer.
@@ -56,31 +56,31 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	 * KEYS[1]=by-session, KEYS[2]=key-prefix; ARGV[1]=now ISO-8601.
 	 */
 	private static final String FIND_ACTIVE_BY_SESSION_SCRIPT = """
-		local tokenId = redis.call('GET', KEYS[1])
-		if (not tokenId) or (tokenId == false) or (tokenId == '') then
-			return {}
-		end
-		local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
-		local userId = redis.call('HGET', sessionKey, 'userId')
-		if (not userId) or (userId == false) then
-			redis.call('DEL', KEYS[1])
-			return {}
-		end
-		local activeKey = KEYS[2] .. ':refresh:active-user:' .. userId
-		if redis.call('GET', activeKey) ~= tokenId then
-			redis.call('DEL', KEYS[1])
-			return {}
-		end
-		local revokedAt = redis.call('HGET', sessionKey, 'revokedAt')
-		if revokedAt and revokedAt ~= false and revokedAt ~= '' then
-			return {}
-		end
-		local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
-		if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
-			return {}
-		end
-		return redis.call('HGETALL', sessionKey)
-		""";
+        local tokenId = redis.call('GET', KEYS[1])
+        if (not tokenId) or (tokenId == false) or (tokenId == '') then
+            return {}
+        end
+        local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
+        local userId = redis.call('HGET', sessionKey, 'userId')
+        if (not userId) or (userId == false) then
+            redis.call('DEL', KEYS[1])
+            return {}
+        end
+        local activeKey = KEYS[2] .. ':refresh:active-user:' .. userId
+        if redis.call('GET', activeKey) ~= tokenId then
+            redis.call('DEL', KEYS[1])
+            return {}
+        end
+        local revokedAt = redis.call('HGET', sessionKey, 'revokedAt')
+        if revokedAt and revokedAt ~= false and revokedAt ~= '' then
+            return {}
+        end
+        local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
+        if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
+            return {}
+        end
+        return redis.call('HGETALL', sessionKey)
+        """;
 
 	/**
 	 * Resolves active-user → session hash in one step so a concurrent rotate cannot make the
@@ -88,21 +88,21 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	 * KEYS[1]=active-user, KEYS[2]=key-prefix; ARGV[1]=now ISO-8601.
 	 */
 	private static final String FIND_ACTIVE_BY_USER_SCRIPT = """
-		local tokenId = redis.call('GET', KEYS[1])
-		if (not tokenId) or (tokenId == false) or (tokenId == '') then
-			return {}
-		end
-		local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
-		local revokedAt = redis.call('HGET', sessionKey, 'revokedAt')
-		if revokedAt and revokedAt ~= false and revokedAt ~= '' then
-			return {}
-		end
-		local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
-		if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
-			return {}
-		end
-		return redis.call('HGETALL', sessionKey)
-		""";
+        local tokenId = redis.call('GET', KEYS[1])
+        if (not tokenId) or (tokenId == false) or (tokenId == '') then
+            return {}
+        end
+        local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
+        local revokedAt = redis.call('HGET', sessionKey, 'revokedAt')
+        if revokedAt and revokedAt ~= false and revokedAt ~= '' then
+            return {}
+        end
+        local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
+        if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
+            return {}
+        end
+        return redis.call('HGETALL', sessionKey)
+        """;
 
 	/**
 	 * Resolves sessionId → current tokenId and revokes that token in one step so a concurrent
@@ -113,24 +113,24 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	 * HSET keeps the existing hash TTL.
 	 */
 	private static final String REVOKE_BY_SESSION_SCRIPT = """
-		local tokenId = redis.call('GET', KEYS[1])
-		if (not tokenId) or (tokenId == false) or (tokenId == '') then
-			return 0
-		end
-		local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
-		local userId = redis.call('HGET', sessionKey, 'userId')
-		if (not userId) or (userId == false) then
-			redis.call('DEL', KEYS[1])
-			return 0
-		end
-		redis.call('HSET', sessionKey, 'revokedAt', ARGV[1], 'revokedReason', ARGV[2])
-		redis.call('DEL', KEYS[1])
-		local activeKey = KEYS[2] .. ':refresh:active-user:' .. userId
-		if redis.call('GET', activeKey) == tokenId then
-			redis.call('DEL', activeKey)
-		end
-		return 1
-		""";
+        local tokenId = redis.call('GET', KEYS[1])
+        if (not tokenId) or (tokenId == false) or (tokenId == '') then
+            return 0
+        end
+        local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
+        local userId = redis.call('HGET', sessionKey, 'userId')
+        if (not userId) or (userId == false) then
+            redis.call('DEL', KEYS[1])
+            return 0
+        end
+        redis.call('HSET', sessionKey, 'revokedAt', ARGV[1], 'revokedReason', ARGV[2])
+        redis.call('DEL', KEYS[1])
+        local activeKey = KEYS[2] .. ':refresh:active-user:' .. userId
+        if redis.call('GET', activeKey) == tokenId then
+            redis.call('DEL', activeKey)
+        end
+        return 1
+        """;
 
 	/**
 	 * Resolves userId → current tokenId and revokes that token in one step so a concurrent
@@ -140,24 +140,24 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	 * Returns 1 if a token was revoked, 0 if the active-user index was missing.
 	 */
 	private static final String REVOKE_BY_USER_SCRIPT = """
-		local tokenId = redis.call('GET', KEYS[1])
-		if (not tokenId) or (tokenId == false) or (tokenId == '') then
-			return 0
-		end
-		local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
-		local sessionId = redis.call('HGET', sessionKey, 'sessionId')
-		if (not sessionId) or (sessionId == false) then
-			redis.call('DEL', KEYS[1])
-			return 0
-		end
-		redis.call('HSET', sessionKey, 'revokedAt', ARGV[1], 'revokedReason', ARGV[2])
-		redis.call('DEL', KEYS[1])
-		local bySessionKey = KEYS[2] .. ':refresh:by-session:' .. sessionId
-		if redis.call('GET', bySessionKey) == tokenId then
-			redis.call('DEL', bySessionKey)
-		end
-		return 1
-		""";
+        local tokenId = redis.call('GET', KEYS[1])
+        if (not tokenId) or (tokenId == false) or (tokenId == '') then
+            return 0
+        end
+        local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
+        local sessionId = redis.call('HGET', sessionKey, 'sessionId')
+        if (not sessionId) or (sessionId == false) then
+            redis.call('DEL', KEYS[1])
+            return 0
+        end
+        redis.call('HSET', sessionKey, 'revokedAt', ARGV[1], 'revokedReason', ARGV[2])
+        redis.call('DEL', KEYS[1])
+        local bySessionKey = KEYS[2] .. ':refresh:by-session:' .. sessionId
+        if redis.call('GET', bySessionKey) == tokenId then
+            redis.call('DEL', bySessionKey)
+        end
+        return 1
+        """;
 
 	private final RedisClient redisClient;
 	private final StatefulRedisConnection<String, String> connection;
