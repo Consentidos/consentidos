@@ -62,4 +62,42 @@ class GoogleIdentityVerifierAdapterTest {
 
         assertEquals("Invalid Google id_token", error.getMessage());
     }
+
+    @Test
+    void should_allowAnyDomain_when_allowedDomainsEmpty() {
+        GoogleIdentityVerifierAdapter open = new GoogleIdentityVerifierAdapter(
+            new GoogleAuthProperties(List.of("client-1"), List.of())
+        );
+
+        GoogleIdentity identity = open.toIdentity(payload("user@anywhere.org", true));
+
+        assertEquals("user@anywhere.org", identity.email());
+    }
+
+    @Test
+    void should_acceptHostedDomainEvenWhenEmailDomainDiffers() {
+        GoogleIdToken.Payload payload = payload("user@personal.com", true);
+        payload.setHostedDomain("gmail.com");
+
+        assertEquals("sub-1", adapter.toIdentity(payload).sub());
+    }
+
+    @Test
+    void should_useAudienceObject_when_audienceListEmpty() {
+        GoogleIdToken.Payload payload = payload("user@gmail.com", true);
+        payload.setAudience("audience-as-string");
+        payload.set("aud", "audience-as-string");
+
+        GoogleIdentity identity = adapter.toIdentity(payload);
+
+        assertEquals("audience-as-string", identity.audience());
+    }
+
+    @Test
+    void should_rejectBlankEmail_when_domainsAreRestricted() {
+        GoogleIdToken.Payload payload = payload(" ", true);
+        payload.setEmail("not-an-email");
+
+        assertThrows(SecurityException.class, () -> adapter.toIdentity(payload));
+    }
 }

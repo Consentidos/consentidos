@@ -8,7 +8,9 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthConfigurationPropertiesTest {
 
@@ -77,6 +79,27 @@ class AuthConfigurationPropertiesTest {
         assertEquals(3, policies.account().maxAttempts());
         assertEquals(Duration.ofSeconds(120), policies.address().window());
         assertEquals(Duration.ofSeconds(900), policies.account().lockout());
+    }
+
+    @Test
+    void sessionCookiePropertiesShouldFallbackToHostPrefixedNameWhenBlank() {
+        AuthSessionCookieProperties properties = new AuthSessionCookieProperties("  ", true);
+
+        assertEquals("__Host-consentidos_session", properties.getCookieName());
+        assertTrue(properties.isCookieSecure());
+    }
+
+    @Test
+    void csrfPropertiesShouldFallbackWhenBlank() {
+        AuthCsrfProperties properties = new AuthCsrfProperties("  ", null);
+
+        assertEquals("X-Token-CSRF", properties.getHeaderName());
+        assertEquals("1", properties.getHeaderValue());
+    }
+
+    @Test
+    void authPropertiesConfigurationShouldBeConstructible() {
+        assertNotNull(new AuthPropertiesConfiguration());
     }
 }
 

@@ -126,6 +126,25 @@ class AuthControllerTest {
 	}
 
 	@Test
+	void refreshShouldRejectMissingCookieWithUnauthorized() throws Exception {
+		mockMvc.perform(post("/api/auth/refresh")
+				.header(CSRF, "1")
+				.contentType(MediaType.APPLICATION_JSON))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.message").value("Refresh token not found"));
+	}
+
+	@Test
+	void logoutShouldRejectMissingCsrf() throws Exception {
+		mockMvc.perform(post("/api/auth/logout")
+				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-1"))
+				.contentType(MediaType.APPLICATION_JSON))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error").value("Forbidden"))
+			.andExpect(jsonPath("$.message").value("CSRF validation failed"));
+	}
+
+	@Test
 	void logoutShouldClearCookieAndSucceedIdempotently() throws Exception {
 		mockMvc.perform(post("/api/auth/logout")
 				.header(CSRF, "1")

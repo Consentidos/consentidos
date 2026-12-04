@@ -84,4 +84,18 @@ class RefreshSessionUseCaseTest {
 
 		assertThrows(SecurityException.class, () -> useCase.execute(new RefreshSessionCommand("missing")));
 	}
+
+	@Test
+	void should_fail_when_userIsInactiveOrMissing() {
+		Instant now = Instant.now();
+		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(
+			new RefreshTokenSession("token-old", "user-1", "session-1", now.plusSeconds(300), now, null, null)
+		));
+		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.empty());
+
+		SecurityException error = assertThrows(
+			SecurityException.class, () -> useCase.execute(new RefreshSessionCommand("session-1"))
+		);
+		assertEquals("User is not active", error.getMessage());
+	}
 }

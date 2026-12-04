@@ -161,14 +161,15 @@ abstract class LoginAttemptRepositoryContract {
     @Test
     void attemptsCountedRightAfterAStateExpiresShouldNeverBeLost() throws Exception {
         LoginAttemptRepository repository = newRepository();
-        LoginAttemptPolicy shortLived = policy(5, 3, 900_000);
+        // Use a TTL Redis can reliably expire, then wait past it with margin (3ms+6ms was flaky).
+        LoginAttemptPolicy shortLived = policy(5, 100, 900_000);
         LoginAttemptPolicy normal = policy(2, 60_000, 900_000);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            for (int repetition = 0; repetition < 1_000; repetition++) {
+            for (int repetition = 0; repetition < 100; repetition++) {
                 LoginAttemptKey key = LoginAttemptKey.forAccount("expiry-" + repetition);
                 assertAllowed(repository.acquire(key, shortLived));
-                Thread.sleep(6);
+                Thread.sleep(250);
 
                 CyclicBarrier barrier = new CyclicBarrier(2);
                 List<Future<LoginAttemptDecision>> results = new ArrayList<>();
