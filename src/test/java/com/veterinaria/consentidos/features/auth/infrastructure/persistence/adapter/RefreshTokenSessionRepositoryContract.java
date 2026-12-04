@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -539,6 +540,68 @@ abstract class RefreshTokenSessionRepositoryContract {
                     repository.findActiveBySessionId(newSessionId).map(RefreshTokenSession::tokenId).orElse("none"),
                     "new session not active in repetition " + i
                 );
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void findActiveLookupsShouldNotSpuriouslyMissDuringConcurrentRotate() throws Exception {
+        RefreshTokenSessionRepository repository = newRepository();
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+        try {
+            for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
+                final int repetition = i;
+                String userId = "user-lookup-" + repetition;
+                String sessionId = "session-lookup-" + repetition;
+                String tokenA = "la-" + repetition;
+                String tokenB = "lb-" + repetition;
+                repository.save(new RefreshTokenSession(
+                    tokenA, userId, sessionId, Instant.now().plusSeconds(300), Instant.now(), null, null
+                ));
+                CyclicBarrier start = new CyclicBarrier(3);
+
+                Future<Boolean> rotation = executor.submit(() -> {
+                    start.await();
+                    return repository.rotateIfActive(
+                        userId,
+                        tokenA,
+                        new RefreshTokenSession(
+                            tokenB, userId, sessionId, Instant.now().plusSeconds(600), Instant.now(), null, null
+                        ),
+                        "rotated"
+                    );
+                });
+                Future<Optional<RefreshTokenSession>> byUser = executor.submit(() -> {
+                    start.await();
+                    return repository.findActiveByUserId(userId);
+                });
+                Future<Optional<RefreshTokenSession>> bySession = executor.submit(() -> {
+                    start.await();
+                    return repository.findActiveBySessionId(sessionId);
+                });
+
+                boolean rotated = rotation.get();
+                Optional<RefreshTokenSession> foundByUser = byUser.get();
+                Optional<RefreshTokenSession> foundBySession = bySession.get();
+
+                assertTrue(rotated, "rotate should succeed in repetition " + repetition);
+                assertTrue(
+                    repository.findActiveByUserId(userId).isPresent()
+                        && repository.findActiveBySessionId(sessionId).isPresent(),
+                    "session must remain active after rotate in repetition " + repetition
+                );
+                assertTrue(
+                    foundByUser.isPresent(),
+                    "findActiveByUserId spuriously missed during rotate in repetition " + repetition
+                );
+                assertTrue(
+                    foundBySession.isPresent(),
+                    "findActiveBySessionId spuriously missed during rotate in repetition " + repetition
+                );
+                assertTrue(Set.of(tokenA, tokenB).contains(foundByUser.orElseThrow().tokenId()));
+                assertTrue(Set.of(tokenA, tokenB).contains(foundBySession.orElseThrow().tokenId()));
             }
         } finally {
             executor.shutdownNow();

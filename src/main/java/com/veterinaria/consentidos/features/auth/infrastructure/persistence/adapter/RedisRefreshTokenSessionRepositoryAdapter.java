@@ -87,6 +87,28 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		""";
 
 	/**
+	 * Resolves active-user → session hash in one step so a concurrent rotate cannot make the
+	 * lookup observe a revoked predecessor and report empty while a replacement is active.
+	 * KEYS[1]=active-user, KEYS[2]=key-prefix; ARGV[1]=now ISO-8601.
+	 */
+	private static final String FIND_ACTIVE_BY_USER_SCRIPT = """
+		local tokenId = redis.call('GET', KEYS[1])
+		if (not tokenId) or (tokenId == false) or (tokenId == '') then
+			return {}
+		end
+		local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
+		local revokedAt = redis.call('HGET', sessionKey, 'revokedAt')
+		if revokedAt and revokedAt ~= false and revokedAt ~= '' then
+			return {}
+		end
+		local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
+		if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
+			return {}
+		end
+		return redis.call('HGETALL', sessionKey)
+		""";
+
+	/**
 	 * Resolves sessionId → current tokenId and revokes that token in one step so a concurrent
 	 * rotate cannot leave a replacement indexed as active.
 	 * KEYS[1]=by-session, KEYS[2]=key-prefix (builds session/active-user keys);
@@ -195,31 +217,24 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 
 	@Override
 	public Optional<RefreshTokenSession> findActiveByUserId(String userId) {
-		RedisCommands<String, String> commands = connection.sync();
-		String tokenId = commands.get(activeUserKey(userId));
-		return resolveActiveToken(tokenId);
+		if (userId == null || userId.isBlank()) {
+			return Optional.empty();
+		}
+		return evalActiveSession(
+			FIND_ACTIVE_BY_USER_SCRIPT,
+			activeUserKey(userId)
+		);
 	}
 
 	@Override
-	@SuppressWarnings("unchecked")
 	public Optional<RefreshTokenSession> findActiveBySessionId(String sessionId) {
 		if (sessionId == null || sessionId.isBlank()) {
 			return Optional.empty();
 		}
-		Object raw = connection.sync().eval(
+		return evalActiveSession(
 			FIND_ACTIVE_BY_SESSION_SCRIPT,
-			ScriptOutputType.MULTI,
-			new String[] {bySessionKey(sessionId), properties.getKeyPrefix()},
-			Instant.now().toString()
+			bySessionKey(sessionId)
 		);
-		if (!(raw instanceof List<?> list) || list.isEmpty()) {
-			return Optional.empty();
-		}
-		Map<String, String> values = flatListToMap((List<Object>) list);
-		if (values.isEmpty()) {
-			return Optional.empty();
-		}
-		return Optional.of(fromHash(values));
 	}
 
 	@Override
@@ -319,12 +334,22 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		return false;
 	}
 
-	private Optional<RefreshTokenSession> resolveActiveToken(String tokenId) {
-		if (tokenId == null || tokenId.isBlank()) {
+	@SuppressWarnings("unchecked")
+	private Optional<RefreshTokenSession> evalActiveSession(String script, String indexKey) {
+		Object raw = connection.sync().eval(
+			script,
+			ScriptOutputType.MULTI,
+			new String[] {indexKey, properties.getKeyPrefix()},
+			Instant.now().toString()
+		);
+		if (!(raw instanceof List<?> list) || list.isEmpty()) {
 			return Optional.empty();
 		}
-		return findByTokenId(tokenId)
-			.filter(session -> !session.isRevoked() && !session.expiresAt().isBefore(Instant.now()));
+		Map<String, String> values = flatListToMap((List<Object>) list);
+		if (values.isEmpty()) {
+			return Optional.empty();
+		}
+		return Optional.of(fromHash(values));
 	}
 
 	private Boolean tryRotateOnce(
