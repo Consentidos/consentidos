@@ -41,6 +41,34 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		return 1
 		""";
 
+	/**
+	 * Resolves sessionId → current tokenId and revokes that token in one step so a concurrent
+	 * rotate cannot leave a replacement indexed as active.
+	 * KEYS[1]=by-session, KEYS[2]=key-prefix (builds session/active-user keys);
+	 * ARGV[1]=revokedAt ISO-8601, ARGV[2]=reason.
+	 * Returns 1 if a token was revoked, 0 if the session index was missing.
+	 * HSET keeps the existing hash TTL.
+	 */
+	private static final String REVOKE_BY_SESSION_SCRIPT = """
+		local tokenId = redis.call('GET', KEYS[1])
+		if (not tokenId) or (tokenId == false) or (tokenId == '') then
+			return 0
+		end
+		local sessionKey = KEYS[2] .. ':refresh:session:' .. tokenId
+		local userId = redis.call('HGET', sessionKey, 'userId')
+		if (not userId) or (userId == false) then
+			redis.call('DEL', KEYS[1])
+			return 0
+		end
+		redis.call('HSET', sessionKey, 'revokedAt', ARGV[1], 'revokedReason', ARGV[2])
+		redis.call('DEL', KEYS[1])
+		local activeKey = KEYS[2] .. ':refresh:active-user:' .. userId
+		if redis.call('GET', activeKey) == tokenId then
+			redis.call('DEL', activeKey)
+		end
+		return 1
+		""";
+
 	private final RedisClient redisClient;
 	private final StatefulRedisConnection<String, String> connection;
 	private final RedisAuthProperties properties;
@@ -138,6 +166,20 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 			ScriptOutputType.INTEGER,
 			new String[] {bySessionKey(revoked.sessionId())},
 			tokenId
+		);
+	}
+
+	@Override
+	public void revokeBySessionId(String sessionId, String reason) {
+		if (sessionId == null || sessionId.isBlank()) {
+			return;
+		}
+		connection.sync().eval(
+			REVOKE_BY_SESSION_SCRIPT,
+			ScriptOutputType.INTEGER,
+			new String[] {bySessionKey(sessionId), properties.getKeyPrefix()},
+			Instant.now().toString(),
+			reason == null ? "" : reason
 		);
 	}
 

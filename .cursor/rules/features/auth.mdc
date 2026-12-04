@@ -10,6 +10,12 @@ Workspace source of truth: `specs/003-auth-session-cookie/contracts/auth-session
 Hardening that remains: `email_verified`, login attempt lockout, Kong client IP, single active session
 (see `specs/002-auth-review-hardening/contracts/auth-login.md`).
 
+Follow-up (next commit): make `revokeByUserId` atomic the same way as `revokeBySessionId`.
+Today it is find-active → `revoke(tokenId)`, so a concurrent refresh rotation can leave the
+replacement indexed as active (same race logout used to have). Login uses it for
+`single_session_replaced`; fix with a Redis Lua/WATCH revoke-by-userId before relying on it
+under concurrency.
+
 ## Non-negotiable
 - Browser never receives `accessToken` / `refreshToken` (JSON, JS-readable cookie, or headers).
 - Sessions and login-attempt counters live in **Redis only** (every profile). Do not add in-memory session/attempt adapters.

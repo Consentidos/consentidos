@@ -272,4 +272,96 @@ abstract class RefreshTokenSessionRepositoryContract {
 
         assertFalse(repository.rotateIfActive("user-1", "token-valid", session("token-next-2", 600), "rotated"));
     }
+
+    @Test
+    void revokeBySessionIdShouldRevokeActiveTokenAndClearIndexes() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        repository.revokeBySessionId("session-1", "logout");
+
+        RefreshTokenSession revoked = repository.findByTokenId("token-1").orElseThrow();
+        assertNotNull(revoked.revokedAt());
+        assertEquals("logout", revoked.revokedReason());
+        assertTrue(repository.findActiveBySessionId("session-1").isEmpty());
+        assertTrue(repository.findActiveByUserId("user-1").isEmpty());
+    }
+
+    @Test
+    void revokeBySessionIdShouldNoOpWhenSessionMissing() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        repository.revokeBySessionId("missing-session", "logout");
+
+        assertEquals("token-1", repository.findActiveBySessionId("session-1").orElseThrow().tokenId());
+        assertFalse(repository.findByTokenId("token-1").orElseThrow().isRevoked());
+    }
+
+    @Test
+    void revokeBySessionIdConcurrentWithRotateShouldLeaveNoActiveReplacement() throws Exception {
+        RefreshTokenSessionRepository repository = newRepository();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
+                final int repetition = i;
+                String userId = "user-race-" + repetition;
+                String sessionId = "session-race-" + repetition;
+                String tokenA = "a-" + repetition;
+                String tokenB = "b-" + repetition;
+                repository.save(new RefreshTokenSession(
+                    tokenA, userId, sessionId, Instant.now().plusSeconds(300), Instant.now(), null, null
+                ));
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                Future<Boolean> rotation = executor.submit(() -> {
+                    start.await();
+                    return repository.rotateIfActive(
+                        userId,
+                        tokenA,
+                        new RefreshTokenSession(
+                            tokenB, userId, sessionId, Instant.now().plusSeconds(600), Instant.now(), null, null
+                        ),
+                        "rotated"
+                    );
+                });
+                Future<?> logout = executor.submit(() -> {
+                    start.await();
+                    repository.revokeBySessionId(sessionId, "logout");
+                    return null;
+                });
+                rotation.get();
+                logout.get();
+
+                assertTrue(
+                    repository.findActiveBySessionId(sessionId).isEmpty(),
+                    "session stayed active after concurrent logout/refresh in repetition " + repetition
+                );
+                assertTrue(
+                    repository.findActiveByUserId(userId).isEmpty(),
+                    "user stayed active after concurrent logout/refresh in repetition " + repetition
+                );
+                repository.findByTokenId(tokenB).ifPresent(session ->
+                    assertTrue(
+                        session.isRevoked(),
+                        "replacement token stayed valid after concurrent logout in repetition " + repetition
+                    )
+                );
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void rotateIfActiveShouldFailAfterRevokeBySessionId() {
+        RefreshTokenSessionRepository repository = newRepository();
+        repository.save(session("token-1", 300));
+
+        repository.revokeBySessionId("session-1", "logout");
+
+        assertFalse(repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated"));
+        assertTrue(repository.findByTokenId("token-2").isEmpty());
+        assertTrue(repository.findActiveBySessionId("session-1").isEmpty());
+    }
 }

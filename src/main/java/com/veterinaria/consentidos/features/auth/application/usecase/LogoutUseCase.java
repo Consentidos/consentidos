@@ -15,12 +15,12 @@ public class LogoutUseCase {
 
 	/**
 	 * Idempotent: missing or already-inactive session is a no-op success for the HTTP layer.
+	 * Revokes by logical sessionId so a concurrent refresh rotation cannot leave a replacement active.
 	 */
 	public void execute(LogoutCommand command) {
 		if (command.sessionId() == null || command.sessionId().isBlank()) {
 			return;
 		}
-		refreshTokenSessionRepository.findActiveBySessionId(command.sessionId())
-			.ifPresent(session -> refreshTokenSessionRepository.revoke(session.tokenId(), "logout"));
+		refreshTokenSessionRepository.revokeBySessionId(command.sessionId(), "logout");
 	}
 }
