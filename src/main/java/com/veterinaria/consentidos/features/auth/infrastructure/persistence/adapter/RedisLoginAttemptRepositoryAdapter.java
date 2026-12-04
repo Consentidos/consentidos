@@ -7,13 +7,11 @@ import com.veterinaria.consentidos.features.auth.domain.repository.LoginAttemptR
 import com.veterinaria.consentidos.features.auth.infrastructure.config.RedisAuthProperties;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.StatefulRedisConnection;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 
 @Component
-@Profile("!local")
 public class RedisLoginAttemptRepositoryAdapter implements LoginAttemptRepository {
 
     private static final String PREFIX = "login:attempt:";
@@ -82,7 +80,7 @@ public class RedisLoginAttemptRepositoryAdapter implements LoginAttemptRepositor
 
     @Override
     public void release(LoginAttemptKey key) {
-        connection.sync().eval(RELEASE_SCRIPT, ScriptOutputType.INTEGER, new String[] {redisKey(key)});
+		connection.sync().eval(RELEASE_SCRIPT, ScriptOutputType.INTEGER, redisKey(key));
     }
 
     @Override

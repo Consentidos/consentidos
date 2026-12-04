@@ -28,7 +28,7 @@ class ClientIpForwardingTest {
         headers.set("X-Forwarded-For", forwardedFor);
         headers.set("X-Real-IP", forwardedFor);
         return rest.exchange(
-            "http://127.0.0.1:" + port + "/api/test/client-ip", HttpMethod.GET, new HttpEntity<>(headers), String.class
+            "http://127.0.0.1:" + port + "/test/client-ip", HttpMethod.GET, new HttpEntity<>(headers), String.class
         ).getBody();
     }
 

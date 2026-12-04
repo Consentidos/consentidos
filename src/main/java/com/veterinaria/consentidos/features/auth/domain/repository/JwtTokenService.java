@@ -4,17 +4,15 @@ import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 
 import java.time.Instant;
 
+/**
+ * Server-side session token metadata (opaque id + expiry). Not a browser-facing JWT issuer.
+ */
 public interface JwtTokenService {
-    SignedToken createAccessToken(AuthUser user, String sessionId);
 
-    SignedToken createRefreshToken(AuthUser user, String sessionId, String tokenId);
+	SignedToken createAccessToken(AuthUser user, String sessionId);
 
-    ParsedRefreshToken parseRefreshToken(String refreshToken);
+	SignedToken createRefreshToken(AuthUser user, String sessionId, String tokenId);
 
-    record SignedToken(String token, Instant expiresAt, String tokenId) {
-    }
-
-    record ParsedRefreshToken(String userId, String sessionId, String tokenId, Instant expiresAt) {
-    }
+	record SignedToken(String token, Instant expiresAt, String tokenId) {
+	}
 }
-

@@ -7,8 +7,8 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptDecis
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
+import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
-import com.veterinaria.consentidos.features.auth.domain.entity.TokenPair;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
@@ -48,7 +48,7 @@ public class LoginWithGoogleUseCase {
 
     // Each step that can fail reserves an attempt first and keeps it when it fails, so a burst of
     // simultaneous requests is counted before any of them is processed.
-    public TokenPair execute(LoginWithGoogleCommand command) {
+    public AuthSessionOutcome execute(LoginWithGoogleCommand command) {
         LoginAttemptKey address = LoginAttemptKey.forAddress(command.clientIp());
         reserve(address, loginAttemptPolicies.address());
 
@@ -61,12 +61,10 @@ public class LoginWithGoogleUseCase {
 
         AuthUser user = resolveUser(identity);
 
-        refreshTokenSessionRepository.revokeByUserId(user.userId(), "single_session_replaced");
-
         String sessionId = UUID.randomUUID().toString();
         String refreshTokenId = UUID.randomUUID().toString();
-
-        JwtTokenService.SignedToken access = jwtTokenService.createAccessToken(user, sessionId);
+        // Opaque refresh id + TTL only (no JWT leaves the server; cookie is the browser credential).
+        // save() atomically replaces any previous active session for this user (single-session).
         JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(user, sessionId, refreshTokenId);
 
         refreshTokenSessionRepository.save(new RefreshTokenSession(
@@ -81,14 +79,7 @@ public class LoginWithGoogleUseCase {
 
         loginAttemptRepository.clear(account);
 
-        return new TokenPair(
-            access.token(),
-            refresh.token(),
-            access.expiresAt(),
-            refresh.expiresAt(),
-            "Bearer",
-            sessionId
-        );
+        return new AuthSessionOutcome(sessionId, refresh.expiresAt());
     }
 
     private AuthUser resolveUser(GoogleIdentity identity) {

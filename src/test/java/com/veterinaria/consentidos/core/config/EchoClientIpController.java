@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class EchoClientIpController {
 
-    @GetMapping("/api/test/client-ip")
+    @GetMapping("/test/client-ip")
     String clientIp(HttpServletRequest request) {
         return request.getRemoteAddr();
     }

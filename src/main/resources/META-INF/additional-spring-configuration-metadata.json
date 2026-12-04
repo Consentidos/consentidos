@@ -1,0 +1,29 @@
+{
+  "properties": [
+    {
+      "name": "cors.allowed-origins",
+      "type": "java.lang.String",
+      "description": "Comma-separated exact origins allowed to call /api/** with credentials. Empty = same-origin only."
+    },
+    {
+      "name": "auth.session.cookie-name",
+      "type": "java.lang.String",
+      "description": "Name of the opaque HttpOnly session cookie."
+    },
+    {
+      "name": "auth.session.cookie-secure",
+      "type": "java.lang.Boolean",
+      "description": "Whether the session cookie is marked Secure."
+    },
+    {
+      "name": "auth.csrf.header-name",
+      "type": "java.lang.String",
+      "description": "Custom CSRF request header name (Custom Request Header pattern)."
+    },
+    {
+      "name": "auth.csrf.header-value",
+      "type": "java.lang.String",
+      "description": "Expected value for the CSRF header."
+    }
+  ]
+}

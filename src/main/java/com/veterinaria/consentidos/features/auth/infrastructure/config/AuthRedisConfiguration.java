@@ -5,13 +5,12 @@ import io.lettuce.core.RedisURI;
 import io.lettuce.core.api.StatefulRedisConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 
+/** Redis is required in every profile for auth sessions and login-attempt counters. */
 @Configuration
-@Profile("!local")
 public class AuthRedisConfiguration {
 
     private RedisClient redisClient;
@@ -20,7 +19,7 @@ public class AuthRedisConfiguration {
     @Bean
     public RedisClient redisClient(RedisAuthProperties properties) {
         if (properties.getHost() == null || properties.getHost().isBlank()) {
-            throw new IllegalStateException("AUTH_REDIS_HOST is required for non-local profiles");
+            throw new IllegalStateException("AUTH_REDIS_HOST is required (auth sessions live in Redis only)");
         }
 
         RedisURI.Builder builder = RedisURI.Builder.redis(properties.getHost(), properties.getPort())
