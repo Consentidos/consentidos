@@ -1,16 +1,21 @@
 package com.veterinaria.consentidos.core.config;
 
+import com.veterinaria.consentidos.features.auth.presentation.filter.SessionAuthenticationFilter;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.filter.CorsFilter;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ApiCorsConfigurationTest {
@@ -26,6 +31,29 @@ class ApiCorsConfigurationTest {
 
         @Autowired
         private MockMvc mockMvc;
+
+        @Autowired
+        private FilterRegistrationBean<CorsFilter> corsFilterRegistration;
+
+        @Autowired
+        private FilterRegistrationBean<SessionAuthenticationFilter> sessionAuthenticationFilterRegistration;
+
+        @Test
+        void corsFilterIsRegisteredBeforeSessionAuthentication() {
+            assertTrue(
+                corsFilterRegistration.getOrder() < sessionAuthenticationFilterRegistration.getOrder(),
+                "CORS must wrap auth so 401/403 keep Access-Control-* headers"
+            );
+        }
+
+        @Test
+        void unauthorizedProtectedRequestStillReceivesCorsHeaders() throws Exception {
+            mockMvc.perform(get("/api/auth/session").header("Origin", ALLOWED))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Authentication required"))
+                .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+        }
 
         @Test
         void preflightFromTheAllowedOriginIsAccepted() throws Exception {

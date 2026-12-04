@@ -35,6 +35,7 @@ public class AuthSessionFilterConfiguration {
 		FilterRegistrationBean<SessionAuthenticationFilter> registration = new FilterRegistrationBean<>();
 		registration.setFilter(filter);
 		registration.addUrlPatterns("/api/*");
+		// After CORS (HIGHEST + 10) so auth 401/403 still receive Access-Control-* headers.
 		registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
 		return registration;
 	}
