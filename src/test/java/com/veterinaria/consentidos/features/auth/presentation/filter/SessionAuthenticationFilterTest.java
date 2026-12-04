@@ -100,7 +100,7 @@ class SessionAuthenticationFilterTest {
 	}
 
 	@Test
-	void should_skipOptionsAndAuthControllerMutations() throws ServletException, IOException {
+	void should_skipOptionsAndAuthControllerMutations() {
 		assertTrue(filter.shouldNotFilter(new MockHttpServletRequest("OPTIONS", "/api/persons")));
 		assertTrue(filter.shouldNotFilter(new MockHttpServletRequest("POST", "/api/auth/login")));
 		assertTrue(filter.shouldNotFilter(new MockHttpServletRequest("POST", "/api/auth/refresh")));
