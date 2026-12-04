@@ -25,10 +25,6 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	private static final String BY_SESSION_PREFIX = "refresh:by-session:";
 	private static final String REPLACE_REASON = "single_session_replaced";
 
-	/** Deletes the key only while it still holds the given value, as one atomic server-side step. */
-	private static final String DELETE_IF_EQUALS_SCRIPT =
-		"if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
-
 	/**
 	 * Replaces any previous active session for the user, then writes the new hash and indexes.
 	 * KEYS[1]=session, KEYS[2]=active-user, KEYS[3]=by-session, KEYS[4]=key-prefix;
@@ -238,43 +234,6 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	}
 
 	@Override
-	public void revoke(String tokenId, String reason) {
-		RedisCommands<String, String> commands = connection.sync();
-		Optional<RefreshTokenSession> existing = findByTokenId(tokenId);
-		if (existing.isEmpty()) {
-			return;
-		}
-
-		RefreshTokenSession session = existing.get();
-		RefreshTokenSession revoked = new RefreshTokenSession(
-			session.tokenId(),
-			session.userId(),
-			session.sessionId(),
-			session.expiresAt(),
-			session.issuedAt(),
-			Instant.now(),
-			reason
-		);
-
-		String redisSessionKey = sessionKey(tokenId);
-		commands.hset(redisSessionKey, toHash(revoked));
-		commands.expire(redisSessionKey, ttlSeconds(revoked.expiresAt()));
-
-		commands.eval(
-			DELETE_IF_EQUALS_SCRIPT,
-			ScriptOutputType.INTEGER,
-			new String[] {activeUserKey(revoked.userId())},
-			tokenId
-		);
-		commands.eval(
-			DELETE_IF_EQUALS_SCRIPT,
-			ScriptOutputType.INTEGER,
-			new String[] {bySessionKey(revoked.sessionId())},
-			tokenId
-		);
-	}
-
-	@Override
 	public void revokeBySessionId(String sessionId, String reason) {
 		if (sessionId == null || sessionId.isBlank()) {
 			return;
@@ -331,6 +290,31 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 			}
 		}
 
+		return false;
+	}
+
+	@Override
+	public boolean rotateBySessionId(String sessionId, RefreshTokenSession nextSession, String reason) {
+		if (sessionId == null || sessionId.isBlank() || !sessionId.equals(nextSession.sessionId())) {
+			return false;
+		}
+		RedisCommands<String, String> commands = connection.sync();
+		for (int attempt = 0; attempt < 3; attempt++) {
+			String currentTokenId = commands.get(bySessionKey(sessionId));
+			if (currentTokenId == null || currentTokenId.isBlank()) {
+				return false;
+			}
+			if (rotateIfActive(nextSession.userId(), currentTokenId, nextSession, reason)) {
+				return true;
+			}
+			String latestTokenId = commands.get(bySessionKey(sessionId));
+			if (latestTokenId == null || latestTokenId.isBlank()) {
+				return false;
+			}
+			if (latestTokenId.equals(currentTokenId)) {
+				return false;
+			}
+		}
 		return false;
 	}
 

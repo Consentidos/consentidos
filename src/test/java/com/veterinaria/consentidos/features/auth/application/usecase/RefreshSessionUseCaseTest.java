@@ -39,7 +39,7 @@ class RefreshSessionUseCaseTest {
 	private RefreshSessionUseCase useCase;
 
 	@Test
-	void executeShouldRotateSessionAndReturnSessionOutcome() {
+	void executeShouldRotateBySessionIdAndReturnSessionOutcome() {
 		Instant now = Instant.now();
 		RefreshTokenSession saved = new RefreshTokenSession(
 			"token-old", "user-1", "session-1", now.plusSeconds(300), now.minusSeconds(60), null, null
@@ -50,14 +50,14 @@ class RefreshSessionUseCaseTest {
 		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
 			.thenReturn(new JwtTokenService.SignedToken("refresh-new", now.plusSeconds(3600), "refresh-id"));
-		when(refreshTokenSessionRepository.rotateIfActive(eq("user-1"), eq("token-old"), any(RefreshTokenSession.class), eq("rotated")))
+		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
 			.thenReturn(true);
 
 		AuthSessionOutcome result = useCase.execute(new RefreshSessionCommand("session-1"));
 
 		assertEquals("session-1", result.sessionId());
 		assertEquals(now.plusSeconds(3600), result.sessionExpiresAt());
-		verify(refreshTokenSessionRepository).rotateIfActive(eq("user-1"), eq("token-old"), any(RefreshTokenSession.class), eq("rotated"));
+		verify(refreshTokenSessionRepository).rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated"));
 	}
 
 	@Test
@@ -72,7 +72,7 @@ class RefreshSessionUseCaseTest {
 		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
 			.thenReturn(new JwtTokenService.SignedToken("refresh-new", now.plusSeconds(3600), "refresh-id"));
-		when(refreshTokenSessionRepository.rotateIfActive(eq("user-1"), eq("token-old"), any(RefreshTokenSession.class), eq("rotated")))
+		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
 			.thenReturn(false);
 
 		assertThrows(SecurityException.class, () -> useCase.execute(new RefreshSessionCommand("session-1")));

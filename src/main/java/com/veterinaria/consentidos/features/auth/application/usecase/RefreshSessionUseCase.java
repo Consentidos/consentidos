@@ -54,9 +54,8 @@ public class RefreshSessionUseCase {
 			null
 		);
 
-		boolean rotated = refreshTokenSessionRepository.rotateIfActive(
-			user.userId(),
-			savedSession.tokenId(),
+		boolean rotated = refreshTokenSessionRepository.rotateBySessionId(
+			command.sessionId(),
 			nextSession,
 			"rotated"
 		);

@@ -21,8 +21,6 @@ public interface RefreshTokenSessionRepository {
      */
     Optional<RefreshTokenSession> findActiveBySessionId(String sessionId);
 
-    void revoke(String tokenId, String reason);
-
     /**
      * Atomically revokes whatever token the {@code sessionId} index currently points to.
      * Missing or already-cleared session is a no-op.
@@ -41,5 +39,12 @@ public interface RefreshTokenSessionRepository {
         RefreshTokenSession nextSession,
         String reason
     );
+
+    /**
+     * Atomically resolves the current token for {@code sessionId} and rotates it to {@code nextSession}.
+     * Does not trust a previously loaded tokenId, so a concurrent refresh cannot force a spurious failure
+     * after a stale find. Returns {@code false} when the session is missing or no longer rotatable.
+     */
+    boolean rotateBySessionId(String sessionId, RefreshTokenSession nextSession, String reason);
 }
 
