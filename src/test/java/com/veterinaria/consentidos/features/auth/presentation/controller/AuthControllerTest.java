@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.veterinaria.consentidos.features.auth.application.command.LoginWithGoogleCommand;
 import com.veterinaria.consentidos.features.auth.application.command.LogoutCommand;
 import com.veterinaria.consentidos.features.auth.application.command.RefreshSessionCommand;
-import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.LoginWithGoogleUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.LogoutUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.RefreshSessionUseCase;
@@ -14,6 +13,7 @@ import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporari
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionCookieProperties;
 import com.veterinaria.consentidos.features.auth.presentation.advice.AuthExceptionAdvice;
+import com.veterinaria.consentidos.features.auth.presentation.filter.SessionAuthenticationFilter;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +33,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -79,11 +78,6 @@ class AuthControllerTest {
 		LogoutUseCase logoutUseCase() {
 			return Objects.requireNonNull(mock(LogoutUseCase.class));
 		}
-
-		@Bean
-		GetAuthSessionUseCase getAuthSessionUseCase() {
-			return Objects.requireNonNull(mock(GetAuthSessionUseCase.class));
-		}
 	}
 
 	@Autowired
@@ -101,12 +95,9 @@ class AuthControllerTest {
 	@Autowired
 	private LogoutUseCase logoutUseCase;
 
-	@Autowired
-	private GetAuthSessionUseCase getAuthSessionUseCase;
-
 	@BeforeEach
 	void resetUseCaseMocks() {
-		reset(loginWithGoogleUseCase, refreshSessionUseCase, logoutUseCase, getAuthSessionUseCase);
+		reset(loginWithGoogleUseCase, refreshSessionUseCase, logoutUseCase);
 	}
 
 	@Test
@@ -125,6 +116,7 @@ class AuthControllerTest {
 			.andExpect(jsonPath("$.accessToken").doesNotExist())
 			.andExpect(jsonPath("$.refreshToken").doesNotExist())
 			.andExpect(cookie().exists(COOKIE))
+			.andExpect(cookie().maxAge(COOKIE, -1))
 			.andExpect(cookie().httpOnly(COOKIE, true))
 			.andExpect(cookie().path(COOKIE, "/"));
 
@@ -145,7 +137,7 @@ class AuthControllerTest {
 			.andExpect(jsonPath("$.sessionId").doesNotExist())
 			.andExpect(jsonPath("$.sessionExpiresAt").value("2026-12-08T23:16:21Z"))
 			.andExpect(jsonPath("$.accessToken").doesNotExist())
-			.andExpect(cookie().exists(COOKIE));
+			.andExpect(header().doesNotExist("Set-Cookie"));
 
 		verify(refreshSessionUseCase).execute(new RefreshSessionCommand("session-2"));
 	}
@@ -156,6 +148,7 @@ class AuthControllerTest {
 				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-2"))
 				.contentType(MediaType.APPLICATION_JSON))
 			.andExpect(status().isForbidden())
+			.andExpect(header().doesNotExist("Set-Cookie"))
 			.andExpect(jsonPath("$.message").value("CSRF validation failed"));
 	}
 
@@ -165,6 +158,20 @@ class AuthControllerTest {
 				.header(CSRF, "1")
 				.contentType(MediaType.APPLICATION_JSON))
 			.andExpect(status().isUnauthorized())
+			.andExpect(header().doesNotExist("Set-Cookie"))
+			.andExpect(jsonPath("$.message").value("Refresh token not found"));
+	}
+
+	@Test
+	void refreshShouldRejectRevokedSessionWithoutChangingCookie() throws Exception {
+		when(refreshSessionUseCase.execute(new RefreshSessionCommand("revoked")))
+			.thenThrow(new SecurityException("Refresh token not found"));
+
+		mockMvc.perform(post("/api/auth/refresh")
+				.header(CSRF, "1")
+				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "revoked")))
+			.andExpect(status().isUnauthorized())
+			.andExpect(header().doesNotExist("Set-Cookie"))
 			.andExpect(jsonPath("$.message").value("Refresh token not found"));
 	}
 
@@ -205,12 +212,9 @@ class AuthControllerTest {
 	@Test
 	void sessionProbeShouldReportAuthenticatedWhenSessionActive() throws Exception {
 		Instant expires = Instant.parse("2026-12-08T23:16:21Z");
-		when(getAuthSessionUseCase.execute("session-1")).thenReturn(Optional.of(
-			new RefreshTokenSession("token-1", "user-1", "session-1", expires, Instant.now(), null, null)
-		));
-
 		mockMvc.perform(get("/api/auth/session")
-				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-1")))
+				.requestAttr(SessionAuthenticationFilter.SESSION_ATTRIBUTE,
+					new RefreshTokenSession("token-1", "user-1", "session-1", expires, Instant.now(), null, null)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.authenticated").value(true))
 			.andExpect(jsonPath("$.sessionId").doesNotExist())
@@ -226,11 +230,17 @@ class AuthControllerTest {
 	}
 
 	@Test
-	void sessionProbeShouldRejectUnknownSessionWithUnauthorized() throws Exception {
-		when(getAuthSessionUseCase.execute("missing")).thenReturn(Optional.empty());
-
+	void sessionProbeShouldRejectCookieWithoutValidatedSession() throws Exception {
 		mockMvc.perform(get("/api/auth/session")
 				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "missing")))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.message").value("Authentication required"));
+	}
+
+	@Test
+	void sessionProbeShouldRejectInvalidSessionAttribute() throws Exception {
+		mockMvc.perform(get("/api/auth/session")
+				.requestAttr(SessionAuthenticationFilter.SESSION_ATTRIBUTE, "not-a-session"))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.message").value("Authentication required"));
 	}

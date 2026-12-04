@@ -6,8 +6,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import java.time.Instant;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -16,13 +14,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AuthSessionCookieSupportTest {
 
 	@Test
-	void should_writeSecureHttpOnlyCookieWithMaxAge() {
+	void should_writeSecureHttpOnlySessionCookieWithoutExpiry() {
 		AuthSessionCookieSupport support = new AuthSessionCookieSupport(
 			new AuthSessionCookieProperties("__Host-consentidos_session", true)
 		);
 		MockHttpServletResponse response = new MockHttpServletResponse();
 
-		support.write(response, "session-1", Instant.now().plusSeconds(120));
+		support.write(response, "session-1");
 
 		String setCookie = response.getHeader(HttpHeaders.SET_COOKIE);
 		assertNotNull(setCookie);
@@ -31,6 +29,8 @@ class AuthSessionCookieSupportTest {
 		assertTrue(setCookie.contains("Secure"));
 		assertTrue(setCookie.contains("SameSite=Strict"));
 		assertTrue(setCookie.contains("Path=/"));
+		assertFalse(setCookie.contains("Max-Age"));
+		assertFalse(setCookie.contains("Expires"));
 	}
 
 	@Test

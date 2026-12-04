@@ -3,15 +3,16 @@ package com.veterinaria.consentidos.features.auth.presentation.controller;
 import com.veterinaria.consentidos.features.auth.application.command.LoginWithGoogleCommand;
 import com.veterinaria.consentidos.features.auth.application.command.LogoutCommand;
 import com.veterinaria.consentidos.features.auth.application.command.RefreshSessionCommand;
-import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.LoginWithGoogleUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.LogoutUseCase;
 import com.veterinaria.consentidos.features.auth.application.usecase.RefreshSessionUseCase;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.presentation.dto.request.LoginRequestDto;
 import com.veterinaria.consentidos.features.auth.presentation.dto.response.AuthSessionProbeResponseDto;
 import com.veterinaria.consentidos.features.auth.presentation.dto.response.AuthSessionResponseDto;
 import com.veterinaria.consentidos.features.auth.presentation.dto.response.LogoutResponseDto;
+import com.veterinaria.consentidos.features.auth.presentation.filter.SessionAuthenticationFilter;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,7 +31,6 @@ public class AuthController {
 	private final LoginWithGoogleUseCase loginWithGoogleUseCase;
 	private final RefreshSessionUseCase refreshSessionUseCase;
 	private final LogoutUseCase logoutUseCase;
-	private final GetAuthSessionUseCase getAuthSessionUseCase;
 	private final AuthSessionCookieSupport sessionCookieSupport;
 	private final AuthCsrfSupport csrfSupport;
 
@@ -38,14 +38,12 @@ public class AuthController {
 		LoginWithGoogleUseCase loginWithGoogleUseCase,
 		RefreshSessionUseCase refreshSessionUseCase,
 		LogoutUseCase logoutUseCase,
-		GetAuthSessionUseCase getAuthSessionUseCase,
 		AuthSessionCookieSupport sessionCookieSupport,
 		AuthCsrfSupport csrfSupport
 	) {
 		this.loginWithGoogleUseCase = loginWithGoogleUseCase;
 		this.refreshSessionUseCase = refreshSessionUseCase;
 		this.logoutUseCase = logoutUseCase;
-		this.getAuthSessionUseCase = getAuthSessionUseCase;
 		this.sessionCookieSupport = sessionCookieSupport;
 		this.csrfSupport = csrfSupport;
 	}
@@ -60,20 +58,16 @@ public class AuthController {
 			request.idToken(),
 			extractClientIp(servletRequest)
 		));
-		sessionCookieSupport.write(servletResponse, session.sessionId(), session.sessionExpiresAt());
+		sessionCookieSupport.write(servletResponse, session.sessionId());
 		return toSessionResponse(session);
 	}
 
 	@PostMapping("/refresh")
-	public AuthSessionResponseDto refresh(
-		HttpServletRequest servletRequest,
-		HttpServletResponse servletResponse
-	) {
+	public AuthSessionResponseDto refresh(HttpServletRequest servletRequest) {
 		csrfSupport.requireValid(servletRequest);
 		String sessionId = sessionCookieSupport.read(servletRequest)
 			.orElseThrow(() -> new SecurityException("Refresh token not found"));
 		AuthSessionOutcome session = refreshSessionUseCase.execute(new RefreshSessionCommand(sessionId));
-		sessionCookieSupport.write(servletResponse, session.sessionId(), session.sessionExpiresAt());
 		return toSessionResponse(session);
 	}
 
@@ -91,11 +85,11 @@ public class AuthController {
 
 	@GetMapping("/session")
 	public AuthSessionProbeResponseDto session(HttpServletRequest servletRequest) {
-		String sessionId = sessionCookieSupport.read(servletRequest)
-			.orElseThrow(() -> new SecurityException("Authentication required"));
-		return getAuthSessionUseCase.execute(sessionId)
-			.map(active -> AuthSessionProbeResponseDto.of(active.expiresAt()))
-			.orElseThrow(() -> new SecurityException("Authentication required"));
+		if (!(servletRequest.getAttribute(SessionAuthenticationFilter.SESSION_ATTRIBUTE)
+			instanceof RefreshTokenSession session)) {
+			throw new SecurityException("Authentication required");
+		}
+		return AuthSessionProbeResponseDto.of(session.expiresAt());
 	}
 
 	private AuthSessionResponseDto toSessionResponse(AuthSessionOutcome session) {

@@ -8,8 +8,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Arrays;
 import java.util.Optional;
 
@@ -25,9 +23,8 @@ public class AuthSessionCookieSupport {
 		this.properties = properties;
 	}
 
-	public void write(HttpServletResponse response, String sessionId, Instant sessionExpiresAt) {
-		long maxAgeSeconds = Math.max(1L, Duration.between(Instant.now(), sessionExpiresAt).getSeconds());
-		response.addHeader(HttpHeaders.SET_COOKIE, buildCookie(sessionId, maxAgeSeconds).toString());
+	public void write(HttpServletResponse response, String sessionId) {
+		response.addHeader(HttpHeaders.SET_COOKIE, buildCookie(sessionId, -1).toString());
 	}
 
 	public void clear(HttpServletResponse response) {

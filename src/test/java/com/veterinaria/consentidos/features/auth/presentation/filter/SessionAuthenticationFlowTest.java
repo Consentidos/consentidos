@@ -10,15 +10,19 @@ import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
+import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionCookieProperties;
 import com.veterinaria.consentidos.features.auth.presentation.controller.AuthController;
+import com.veterinaria.consentidos.features.auth.presentation.dto.response.AuthSessionResponseDto;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -34,7 +38,9 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -47,6 +53,7 @@ class SessionAuthenticationFlowTest {
 	private final RefreshTokenSessionRepository sessionRepository = mock(RefreshTokenSessionRepository.class);
 	private final AuthUserRepository userRepository = mock(AuthUserRepository.class);
 	private final LoginWithGoogleUseCase loginUseCase = mock(LoginWithGoogleUseCase.class);
+	private final JwtTokenService jwtTokenService = mock(JwtTokenService.class);
 	private final ProtectedController protectedController = new ProtectedController();
 	private MockMvc mockMvc;
 
@@ -59,9 +66,8 @@ class SessionAuthenticationFlowTest {
 		AuthCsrfSupport csrf = new AuthCsrfSupport(new AuthCsrfProperties("X-Token-CSRF", "1"));
 		AuthController authController = new AuthController(
 			loginUseCase,
-			mock(RefreshSessionUseCase.class),
+			new RefreshSessionUseCase(jwtTokenService, sessionRepository, userRepository),
 			mock(LogoutUseCase.class),
-			useCase,
 			cookies,
 			csrf
 		);
@@ -72,6 +78,20 @@ class SessionAuthenticationFlowTest {
 		when(sessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(
 			new RefreshTokenSession("token-1", "user-1", "session-1", now.plusSeconds(60), now, null, null)
 		));
+	}
+
+	@Test
+	void sessionProbeLooksUpSessionAndActiveUserOnlyOnce() throws Exception {
+		when(userRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(
+			new AuthUser("user-1", "sub", "user@example.com", "User", true)
+		));
+
+		mockMvc.perform(get("/api/auth/session").cookie(sessionCookie()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.authenticated").value(true));
+
+		verify(sessionRepository).findActiveBySessionId("session-1");
+		verify(userRepository).findActiveByUserId("user-1");
 	}
 
 	@Test
@@ -135,6 +155,58 @@ class SessionAuthenticationFlowTest {
 				"consentidos_session", browser.getCookieStore().get(origin).get(0).getValue()
 			)))
 			.andExpect(status().isOk());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void successfulRefreshDoesNotReplaceNewLoginCookieRegardlessOfResponseOrder(boolean loginArrivesFirst)
+		throws Exception {
+		Instant expires = Instant.now().plusSeconds(3600);
+		AuthUser user = new AuthUser("user-1", "sub", "user@example.com", "User", true);
+		when(userRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
+		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
+			.thenReturn(new JwtTokenService.SignedToken("refresh-token", expires, "token-rotated"));
+		when(sessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
+			.thenReturn(true);
+		when(loginUseCase.execute(any(LoginWithGoogleCommand.class)))
+			.thenReturn(new AuthSessionOutcome("new-session", expires));
+
+		MvcResult refreshResponse = mockMvc.perform(post("/api/auth/refresh")
+				.cookie(sessionCookie())
+				.header("X-Token-CSRF", "1"))
+			.andExpect(status().isOk())
+			.andExpect(header().doesNotExist("Set-Cookie"))
+			.andReturn();
+		AuthSessionResponseDto refreshed = new ObjectMapper().findAndRegisterModules().readValue(
+			refreshResponse.getResponse().getContentAsString(), AuthSessionResponseDto.class
+		);
+		assertEquals(expires, refreshed.sessionExpiresAt());
+		MvcResult loginResponse = mockMvc.perform(post("/api/auth/login")
+				.contentType("application/json")
+				.content("{\"idToken\":\"token\"}"))
+			.andExpect(status().isOk())
+			.andReturn();
+		when(sessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.empty());
+		when(sessionRepository.findActiveBySessionId("new-session")).thenReturn(Optional.of(
+			new RefreshTokenSession("token-new", "user-1", "new-session", expires, Instant.now(), null, null)
+		));
+
+		URI origin = URI.create("http://localhost/");
+		CookieManager browser = new CookieManager();
+		MvcResult first = loginArrivesFirst ? loginResponse : refreshResponse;
+		MvcResult last = loginArrivesFirst ? refreshResponse : loginResponse;
+		browser.put(origin, Map.of("Set-Cookie", first.getResponse().getHeaders("Set-Cookie")));
+		browser.put(origin, Map.of("Set-Cookie", last.getResponse().getHeaders("Set-Cookie")));
+
+		assertEquals(1, browser.getCookieStore().get(origin).size());
+		assertEquals("new-session", browser.getCookieStore().get(origin).get(0).getValue());
+		mockMvc.perform(get("/api/persons").cookie(new Cookie(
+				"consentidos_session", browser.getCookieStore().get(origin).get(0).getValue()
+			)))
+			.andExpect(status().isOk());
+		mockMvc.perform(get("/api/persons").cookie(sessionCookie()))
+			.andExpect(status().isUnauthorized());
+		verify(sessionRepository).rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated"));
 	}
 
 	private static Cookie sessionCookie() {
