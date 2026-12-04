@@ -209,10 +209,9 @@ abstract class RefreshTokenSessionRepositoryContract {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
-                final int repetition = i;
-                String userId = "user-save-" + repetition;
-                String tokenA = "a-" + repetition;
-                String tokenB = "b-" + repetition;
+                String userId = "user-save-" + i;
+                String tokenA = "a-" + i;
+                String tokenB = "b-" + i;
                 String sessionA = "session-" + tokenA;
                 String sessionB = "session-" + tokenB;
                 CyclicBarrier start = new CyclicBarrier(2);
@@ -233,7 +232,7 @@ abstract class RefreshTokenSessionRepositoryContract {
                 String activeToken = repository.findActiveByUserId(userId).map(RefreshTokenSession::tokenId).orElse("none");
                 assertTrue(
                     Set.of(tokenA, tokenB).contains(activeToken),
-                    "active must be one of the saved tokens in repetition " + repetition
+                    "active must be one of the saved tokens in repetition " + i
                 );
 
                 boolean sessionAActive = repository.findActiveBySessionId(sessionA).isPresent();
@@ -241,7 +240,7 @@ abstract class RefreshTokenSessionRepositoryContract {
                 assertEquals(
                     1,
                     (sessionAActive ? 1 : 0) + (sessionBActive ? 1 : 0),
-                    "exactly one cookie may authenticate after concurrent logins in repetition " + repetition
+                    "exactly one cookie may authenticate after concurrent logins in repetition " + i
                 );
                 if (tokenA.equals(activeToken)) {
                     assertTrue(sessionAActive);

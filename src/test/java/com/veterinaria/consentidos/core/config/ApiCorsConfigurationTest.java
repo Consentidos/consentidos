@@ -39,6 +39,18 @@ class ApiCorsConfigurationTest {
         }
 
         @Test
+        void preflightAllowsTheDefaultCsrfHeaderOnMutations() throws Exception {
+            mockMvc.perform(options("/api/auth/refresh")
+                    .header("Origin", ALLOWED)
+                    .header("Access-Control-Request-Method", "POST")
+                    .header("Access-Control-Request-Headers", "Content-Type, X-Token-CSRF"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                .andExpect(header().string("Access-Control-Allow-Headers", "Content-Type, X-Token-CSRF"));
+        }
+
+        @Test
         void preflightFromAnotherOriginIsRejected() throws Exception {
             mockMvc.perform(options("/api/health")
                     .header("Origin", OTHER)
@@ -54,6 +66,39 @@ class ApiCorsConfigurationTest {
                 .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
                 .andExpect(header().string("Access-Control-Expose-Headers", "X-Correlation-ID, Retry-After"))
                 .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+        }
+    }
+
+    @Nested
+    @SpringBootTest(properties = {
+        "cors.allowed-origins=" + ALLOWED,
+        "auth.csrf.header-name=X-Custom-CSRF"
+    })
+    @AutoConfigureMockMvc
+    @TestPropertySource(locations = "file:src/main/resources/application.properties")
+    class WithCustomCsrfHeaderName {
+
+        @Autowired
+        private MockMvc mockMvc;
+
+        @Test
+        void preflightAllowsTheConfiguredCsrfHeader() throws Exception {
+            mockMvc.perform(options("/api/auth/logout")
+                    .header("Origin", ALLOWED)
+                    .header("Access-Control-Request-Method", "POST")
+                    .header("Access-Control-Request-Headers", "Content-Type, X-Custom-CSRF"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", ALLOWED))
+                .andExpect(header().string("Access-Control-Allow-Headers", "Content-Type, X-Custom-CSRF"));
+        }
+
+        @Test
+        void preflightRejectsTheDefaultCsrfHeaderWhenRenamed() throws Exception {
+            mockMvc.perform(options("/api/auth/logout")
+                    .header("Origin", ALLOWED)
+                    .header("Access-Control-Request-Method", "POST")
+                    .header("Access-Control-Request-Headers", "X-Token-CSRF"))
+                .andExpect(status().isForbidden());
         }
     }
 

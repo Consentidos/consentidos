@@ -1,5 +1,6 @@
 package com.veterinaria.consentidos.core.config;
 
+import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,16 +19,19 @@ import java.util.List;
 public class ApiCorsConfiguration {
 
     @Bean
-    public CorsFilter corsFilter(@Value("${cors.allowed-origins:}") String rawAllowedOrigins) {
+    public CorsFilter corsFilter(
+        @Value("${cors.allowed-origins:}") String rawAllowedOrigins,
+        AuthCsrfProperties csrfProperties
+    ) {
         AllowedOrigins allowedOrigins = AllowedOrigins.parse(rawAllowedOrigins);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         if (!allowedOrigins.isEmpty()) {
-            source.registerCorsConfiguration("/api/**", corsFor(allowedOrigins));
+            source.registerCorsConfiguration("/api/**", corsFor(allowedOrigins, csrfProperties.getHeaderName()));
         }
         return new CorsFilter(source);
     }
 
-    private static CorsConfiguration corsFor(AllowedOrigins allowedOrigins) {
+    private static CorsConfiguration corsFor(AllowedOrigins allowedOrigins, String csrfHeaderName) {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(allowedOrigins.values());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
@@ -36,7 +40,7 @@ public class ApiCorsConfiguration {
             "Content-Type",
             "X-Device-Id",
             "X-Correlation-ID",
-            "X-Token-CSRF"
+            csrfHeaderName
         ));
         cors.setExposedHeaders(List.of("X-Correlation-ID", "Retry-After"));
         // Session cookie auth (spec 003): credentials required when origins are configured.

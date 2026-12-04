@@ -43,7 +43,8 @@ Public without session: `GET /api/health`, `POST /api/auth/login`, `OPTIONS`.
 `SessionAuthenticationFilter` on `/api/*` (registered via `AuthSessionFilterConfiguration`): cookie → Redis → principal; CSRF on POST/PUT/PATCH/DELETE. Skips health + auth login/refresh/logout. All other `/api/**` (including `/api/persons`, `/api/auth/session`) require a valid session cookie.
 
 ## CORS
-When `CORS_ALLOWED_ORIGINS` non-empty: `Allow-Credentials: true`, allow `X-Token-CSRF`. Empty → same-origin only.
+When `CORS_ALLOWED_ORIGINS` non-empty: `Allow-Credentials: true`, allow the configured
+`AUTH_CSRF_HEADER_NAME` (same value `AuthCsrfSupport` validates). Empty → same-origin only.
 
 ## Config
 `AUTH_REDIS_*` (required), `AUTH_SESSION_COOKIE_*`, `AUTH_CSRF_HEADER_*`.
