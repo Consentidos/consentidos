@@ -552,11 +552,10 @@ abstract class RefreshTokenSessionRepositoryContract {
         ExecutorService executor = Executors.newFixedThreadPool(3);
         try {
             for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
-                final int repetition = i;
-                String userId = "user-lookup-" + repetition;
-                String sessionId = "session-lookup-" + repetition;
-                String tokenA = "la-" + repetition;
-                String tokenB = "lb-" + repetition;
+                String userId = "user-lookup-" + i;
+                String sessionId = "session-lookup-" + i;
+                String tokenA = "la-" + i;
+                String tokenB = "lb-" + i;
                 repository.save(new RefreshTokenSession(
                     tokenA, userId, sessionId, Instant.now().plusSeconds(300), Instant.now(), null, null
                 ));
@@ -586,19 +585,19 @@ abstract class RefreshTokenSessionRepositoryContract {
                 Optional<RefreshTokenSession> foundByUser = byUser.get();
                 Optional<RefreshTokenSession> foundBySession = bySession.get();
 
-                assertTrue(rotated, "rotate should succeed in repetition " + repetition);
+                assertTrue(rotated, "rotate should succeed in repetition " + i);
                 assertTrue(
                     repository.findActiveByUserId(userId).isPresent()
                         && repository.findActiveBySessionId(sessionId).isPresent(),
-                    "session must remain active after rotate in repetition " + repetition
+                    "session must remain active after rotate in repetition " + i
                 );
                 assertTrue(
                     foundByUser.isPresent(),
-                    "findActiveByUserId spuriously missed during rotate in repetition " + repetition
+                    "findActiveByUserId spuriously missed during rotate in repetition " + i
                 );
                 assertTrue(
                     foundBySession.isPresent(),
-                    "findActiveBySessionId spuriously missed during rotate in repetition " + repetition
+                    "findActiveBySessionId spuriously missed during rotate in repetition " + i
                 );
                 assertTrue(Set.of(tokenA, tokenB).contains(foundByUser.orElseThrow().tokenId()));
                 assertTrue(Set.of(tokenA, tokenB).contains(foundBySession.orElseThrow().tokenId()));
