@@ -625,12 +625,11 @@ abstract class RefreshTokenSessionRepositoryContract {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
-                final int repetition = i;
-                String userId = "user-bysession-" + repetition;
-                String sessionId = "session-bysession-" + repetition;
-                String tokenA = "ba-" + repetition;
-                String tokenB = "bb-" + repetition;
-                String tokenC = "bc-" + repetition;
+                String userId = "user-bysession-" + i;
+                String sessionId = "session-bysession-" + i;
+                String tokenA = "ba-" + i;
+                String tokenB = "bb-" + i;
+                String tokenC = "bc-" + i;
                 repository.save(new RefreshTokenSession(
                     tokenA, userId, sessionId, Instant.now().plusSeconds(300), Instant.now(), null, null
                 ));
@@ -659,12 +658,12 @@ abstract class RefreshTokenSessionRepositoryContract {
 
                 boolean firstWon = first.get();
                 boolean secondWon = second.get();
-                assertTrue(firstWon || secondWon, "at least one rotateBySessionId must succeed in repetition " + repetition);
+                assertTrue(firstWon || secondWon, "at least one rotateBySessionId must succeed in repetition " + i);
                 // With resolve-current-then-rotate (+ retry), both may succeed serially; one active remains.
                 String active = repository.findActiveBySessionId(sessionId).map(RefreshTokenSession::tokenId).orElse("none");
                 assertTrue(
                     Set.of(tokenB, tokenC).contains(active),
-                    "active must be a rotated token in repetition " + repetition
+                    "active must be a rotated token in repetition " + i
                 );
                 assertEquals(
                     active,
