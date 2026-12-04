@@ -20,16 +20,16 @@ import java.util.Map;
 public class RedisTestcontainersInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
 	private static final GenericContainer<?> REDIS = newRedisContainer();
-	private static final IllegalStateException START_FAILURE = startFailureOrNull(REDIS);
+	private static final IllegalStateException START_FAILURE = startFailureOrNull();
 
 	private static GenericContainer<?> newRedisContainer() {
 		return new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
 			.withExposedPorts(6379);
 	}
 
-	private static IllegalStateException startFailureOrNull(GenericContainer<?> container) {
+	private static IllegalStateException startFailureOrNull() {
 		try {
-			container.start();
+			RedisTestcontainersInitializer.REDIS.start();
 			return null;
 		} catch (RuntimeException ex) {
 			return new IllegalStateException(
