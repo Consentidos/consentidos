@@ -45,4 +45,4 @@ Performed **only on the server** (collocated): cookie → Redis session → rota
 - `login:attempt:...` counters
 
 ## Config
-`AUTH_REDIS_*` (required), `AUTH_SESSION_COOKIE_*`, `AUTH_CSRF_HEADER_*`, Google client ids, JWT PEMs (server-side signing only).
+`AUTH_REDIS_*` (required), `AUTH_SESSION_COOKIE_*`, `AUTH_CSRF_HEADER_*`, Google client ids, `AUTH_TOKEN_*_TTL_SECONDS` (session expiry). No JJWT library (CVE-2026-142242 had no patch; opaque Redis session ids only).

@@ -12,36 +12,37 @@ import java.util.Map;
 /**
  * Starts a Redis container for SpringBootTest contexts so auth session beans can connect
  * without an in-memory fallback.
+ *
+ * <p>The container is a JVM-wide singleton (Testcontainers singleton pattern): it must outlive
+ * individual tests, so it is not closed with try-with-resources.
  */
+@SuppressWarnings("resource") // GenericContainer is AutoCloseable; lifecycle is JVM-wide by design
 public class RedisTestcontainersInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
-	@SuppressWarnings("resource") // shared for the whole JVM test run; stopped with the JVM
-	private static final GenericContainer<?> REDIS;
-	private static final IllegalStateException START_FAILURE;
+	private static final GenericContainer<?> REDIS = newRedisContainer();
+	private static final IllegalStateException START_FAILURE = startFailureOrNull(REDIS);
 
-	static {
-		GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
+	private static GenericContainer<?> newRedisContainer() {
+		return new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
 			.withExposedPorts(6379);
-		IllegalStateException failure = null;
+	}
+
+	private static IllegalStateException startFailureOrNull(GenericContainer<?> container) {
 		try {
 			container.start();
-		} catch (Throwable ex) {
-			failure = new IllegalStateException(
+			return null;
+		} catch (RuntimeException ex) {
+			return new IllegalStateException(
 				"Docker Redis is required for tests (auth sessions are Redis-only)",
 				ex
 			);
-			container = null;
 		}
-		REDIS = container;
-		START_FAILURE = failure;
 	}
 
 	@Override
 	public void initialize(@NonNull ConfigurableApplicationContext applicationContext) {
-		if (START_FAILURE != null || REDIS == null) {
-			throw START_FAILURE != null
-				? START_FAILURE
-				: new IllegalStateException("Docker Redis is required for tests (auth sessions are Redis-only)");
+		if (START_FAILURE != null) {
+			throw START_FAILURE;
 		}
 		applicationContext.getEnvironment().getPropertySources().addFirst(
 			new MapPropertySource(

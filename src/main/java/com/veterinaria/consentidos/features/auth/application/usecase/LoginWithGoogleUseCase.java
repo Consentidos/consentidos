@@ -65,7 +65,7 @@ public class LoginWithGoogleUseCase {
 
         String sessionId = UUID.randomUUID().toString();
         String refreshTokenId = UUID.randomUUID().toString();
-        // Refresh JWT is issued only to derive server-side id/expiry; it never leaves the server.
+        // Opaque refresh id + TTL only (no JWT leaves the server; cookie is the browser credential).
         JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(user, sessionId, refreshTokenId);
 
         refreshTokenSessionRepository.save(new RefreshTokenSession(

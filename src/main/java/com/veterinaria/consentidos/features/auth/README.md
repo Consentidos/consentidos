@@ -40,4 +40,4 @@ There is no in-memory session or attempt adapter.
 
 ## Configuration
 
-See `backend/.env.example`: `AUTH_REDIS_*` (required), session cookie, CSRF, Google, JWT PEMs.
+See `backend/.env.example`: `AUTH_REDIS_*` (required), session cookie, CSRF, Google, `AUTH_TOKEN_*_TTL_SECONDS` (session expiry). No JJWT dependency (cookie + Redis only).
