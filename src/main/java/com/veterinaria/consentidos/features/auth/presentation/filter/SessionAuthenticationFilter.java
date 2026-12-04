@@ -81,7 +81,6 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
 		Optional<RefreshTokenSession> session = getAuthSessionUseCase.execute(sessionId.get());
 		if (session.isEmpty()) {
-			sessionCookieSupport.clear(response);
 			writeError(response, request, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", "Authentication required");
 			return;
 		}

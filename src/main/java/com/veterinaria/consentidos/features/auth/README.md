@@ -11,6 +11,7 @@ Google sign-in and Redis-backed session cookies for Consentidos.
 - Refresh rotation happens **only on the server** (Redis); `POST /api/auth/refresh` stays exposed for the SPA.
 - Probe: `GET /api/auth/session` → `200` when authenticated, `401` when not.
 - Other `/api/**` routes (e.g. `/api/persons`) require a valid session cookie (filter); mutators also need CSRF.
+- A rejected session returns `401` without changing the cookie, so a delayed response cannot erase a newer login cookie. Logout still clears it.
 
 Normative docs: workspace `specs/003-auth-session-cookie/contracts/auth-session.md`, `.cursor/rules/features/auth.mdc`.
 

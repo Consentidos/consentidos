@@ -109,7 +109,7 @@ class SessionAuthenticationFilterTest {
 	}
 
 	@Test
-	void should_clearCookieAndReject_when_sessionUnknown() throws ServletException, IOException {
+	void should_rejectWithoutChangingCookie_when_sessionUnknown() throws ServletException, IOException {
 		when(getAuthSessionUseCase.execute("gone")).thenReturn(Optional.empty());
 
 		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/persons");
@@ -120,9 +120,7 @@ class SessionAuthenticationFilterTest {
 		filter.doFilter(request, response, chain);
 
 		assertEquals(401, response.getStatus());
-		String setCookie = response.getHeader("Set-Cookie");
-		assertNotNull(setCookie);
-		assertTrue(setCookie.contains("Max-Age=0"));
+		assertNull(response.getHeader("Set-Cookie"));
 		assertNull(request.getAttribute(SessionAuthenticationFilter.SESSION_ATTRIBUTE));
 		assertNull(chain.getRequest());
 	}
