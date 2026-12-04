@@ -16,6 +16,7 @@ import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessi
 import com.veterinaria.consentidos.features.auth.presentation.advice.AuthExceptionAdvice;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import com.veterinaria.consentidos.core.middleware.ErrorHandler;
@@ -23,17 +24,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -50,12 +55,36 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 	AuthSessionCookieSupport.class,
 	AuthCsrfSupport.class,
 	AuthExceptionAdvice.class,
-	ErrorHandler.class
+	ErrorHandler.class,
+	AuthControllerTest.AuthUseCaseMocks.class
 })
 class AuthControllerTest {
 
 	private static final String CSRF = "X-Token-CSRF";
 	private static final String COOKIE = "consentidos_session";
+
+	@TestConfiguration
+	static class AuthUseCaseMocks {
+		@Bean
+		LoginWithGoogleUseCase loginWithGoogleUseCase() {
+			return Objects.requireNonNull(mock(LoginWithGoogleUseCase.class));
+		}
+
+		@Bean
+		RefreshSessionUseCase refreshSessionUseCase() {
+			return Objects.requireNonNull(mock(RefreshSessionUseCase.class));
+		}
+
+		@Bean
+		LogoutUseCase logoutUseCase() {
+			return Objects.requireNonNull(mock(LogoutUseCase.class));
+		}
+
+		@Bean
+		GetAuthSessionUseCase getAuthSessionUseCase() {
+			return Objects.requireNonNull(mock(GetAuthSessionUseCase.class));
+		}
+	}
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -63,17 +92,22 @@ class AuthControllerTest {
 	@Autowired
 	private ObjectMapper objectMapper;
 
-	@MockBean
+	@Autowired
 	private LoginWithGoogleUseCase loginWithGoogleUseCase;
 
-	@MockBean
+	@Autowired
 	private RefreshSessionUseCase refreshSessionUseCase;
 
-	@MockBean
+	@Autowired
 	private LogoutUseCase logoutUseCase;
 
-	@MockBean
+	@Autowired
 	private GetAuthSessionUseCase getAuthSessionUseCase;
+
+	@BeforeEach
+	void resetUseCaseMocks() {
+		reset(loginWithGoogleUseCase, refreshSessionUseCase, logoutUseCase, getAuthSessionUseCase);
+	}
 
 	@Test
 	void loginShouldReturnSessionPayloadAndSetCookie() throws Exception {

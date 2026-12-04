@@ -91,7 +91,7 @@ class AuthConfigurationPropertiesTest {
 
     @Test
     void csrfPropertiesShouldFallbackWhenBlank() {
-        AuthCsrfProperties properties = new AuthCsrfProperties("  ", null);
+        AuthCsrfProperties properties = new AuthCsrfProperties("  ", "  ");
 
         assertEquals("X-Token-CSRF", properties.getHeaderName());
         assertEquals("1", properties.getHeaderValue());

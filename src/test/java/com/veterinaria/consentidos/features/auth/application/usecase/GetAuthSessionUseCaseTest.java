@@ -1,0 +1,60 @@
+package com.veterinaria.consentidos.features.auth.application.usecase;
+
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Instant;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class GetAuthSessionUseCaseTest {
+
+	@Mock
+	private RefreshTokenSessionRepository refreshTokenSessionRepository =
+		mock(RefreshTokenSessionRepository.class);
+
+	@InjectMocks
+	private GetAuthSessionUseCase useCase;
+
+	@Test
+	void should_returnEmpty_when_sessionIdIsNull() {
+		assertTrue(useCase.execute(null).isEmpty());
+		verify(refreshTokenSessionRepository, never()).findActiveBySessionId(anyString());
+	}
+
+	@Test
+	void should_returnEmpty_when_sessionIdIsBlank() {
+		assertTrue(useCase.execute("  ").isEmpty());
+		verify(refreshTokenSessionRepository, never()).findActiveBySessionId(anyString());
+	}
+
+	@Test
+	void should_returnActiveSession_when_repositoryFindsIt() {
+		RefreshTokenSession session = new RefreshTokenSession(
+			"token-1", "user-1", "session-1", Instant.parse("2026-12-08T23:16:21Z"), Instant.now(), null, null
+		);
+		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(session));
+
+		assertEquals(Optional.of(session), useCase.execute("session-1"));
+	}
+
+	@Test
+	void should_returnEmpty_when_sessionIsUnknown() {
+		when(refreshTokenSessionRepository.findActiveBySessionId("missing")).thenReturn(Optional.empty());
+
+		assertTrue(useCase.execute("missing").isEmpty());
+	}
+}

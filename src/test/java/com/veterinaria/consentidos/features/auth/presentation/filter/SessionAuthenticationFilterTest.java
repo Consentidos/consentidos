@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,7 +33,8 @@ import static org.mockito.Mockito.when;
 class SessionAuthenticationFilterTest {
 
 	@Mock
-	private RefreshTokenSessionRepository refreshTokenSessionRepository;
+	private RefreshTokenSessionRepository refreshTokenSessionRepository =
+		mock(RefreshTokenSessionRepository.class);
 
 	private SessionAuthenticationFilter filter;
 
@@ -118,7 +120,9 @@ class SessionAuthenticationFilterTest {
 		filter.doFilter(request, response, new MockFilterChain());
 
 		assertEquals(401, response.getStatus());
-		assertTrue(response.getHeader("Set-Cookie").contains("Max-Age=0"));
+		String setCookie = response.getHeader("Set-Cookie");
+		assertNotNull(setCookie);
+		assertTrue(setCookie.contains("Max-Age=0"));
 		assertNull(request.getAttribute(SessionAuthenticationFilter.SESSION_ATTRIBUTE));
 	}
 
