@@ -25,6 +25,10 @@ public interface RefreshTokenSessionRepository {
      */
     void revokeBySessionId(String sessionId, String reason);
 
+    /**
+     * Atomically revokes whatever token the active-user index currently points to.
+     * Missing or already-cleared user is a no-op.
+     */
     void revokeByUserId(String userId, String reason);
 
     boolean rotateIfActive(
