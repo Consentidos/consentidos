@@ -17,6 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -115,7 +116,7 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 		response.setStatus(status);
 		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 		Map<String, Object> body = new HashMap<>();
-		body.put("timestamp", LocalDateTime.now().toString());
+		body.put("timestamp", LocalDateTime.now(ZoneId.systemDefault()).toString());
 		body.put("status", status);
 		body.put("error", error);
 		body.put("message", message);

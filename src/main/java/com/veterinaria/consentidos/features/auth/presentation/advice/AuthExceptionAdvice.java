@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -23,7 +24,7 @@ public class AuthExceptionAdvice {
 		WebRequest request
 	) {
 		Map<String, Object> body = new HashMap<>();
-		body.put("timestamp", LocalDateTime.now());
+		body.put("timestamp", LocalDateTime.now(ZoneId.systemDefault()));
 		body.put("status", HttpStatus.FORBIDDEN.value());
 		body.put("error", "Forbidden");
 		body.put("message", ex.getMessage());
