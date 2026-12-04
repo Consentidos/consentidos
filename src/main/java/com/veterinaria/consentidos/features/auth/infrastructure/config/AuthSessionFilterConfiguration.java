@@ -1,7 +1,7 @@
 package com.veterinaria.consentidos.features.auth.infrastructure.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
 import com.veterinaria.consentidos.features.auth.presentation.filter.SessionAuthenticationFilter;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
@@ -15,13 +15,13 @@ public class AuthSessionFilterConfiguration {
 
 	@Bean
 	public SessionAuthenticationFilter sessionAuthenticationFilter(
-		RefreshTokenSessionRepository refreshTokenSessionRepository,
+		GetAuthSessionUseCase getAuthSessionUseCase,
 		AuthSessionCookieSupport sessionCookieSupport,
 		AuthCsrfSupport csrfSupport,
 		ObjectMapper objectMapper
 	) {
 		return new SessionAuthenticationFilter(
-			refreshTokenSessionRepository,
+			getAuthSessionUseCase,
 			sessionCookieSupport,
 			csrfSupport,
 			objectMapper

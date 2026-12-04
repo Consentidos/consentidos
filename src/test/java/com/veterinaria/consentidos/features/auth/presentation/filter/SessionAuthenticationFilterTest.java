@@ -2,7 +2,7 @@ package com.veterinaria.consentidos.features.auth.presentation.filter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
-import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionCookieProperties;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
@@ -33,8 +33,7 @@ import static org.mockito.Mockito.when;
 class SessionAuthenticationFilterTest {
 
 	@Mock
-	private RefreshTokenSessionRepository refreshTokenSessionRepository =
-		mock(RefreshTokenSessionRepository.class);
+	private GetAuthSessionUseCase getAuthSessionUseCase = mock(GetAuthSessionUseCase.class);
 
 	private SessionAuthenticationFilter filter;
 
@@ -44,7 +43,7 @@ class SessionAuthenticationFilterTest {
 			new AuthSessionCookieProperties("consentidos_session", false)
 		);
 		AuthCsrfSupport csrf = new AuthCsrfSupport(new AuthCsrfProperties("X-Token-CSRF", "1"));
-		filter = new SessionAuthenticationFilter(refreshTokenSessionRepository, cookies, csrf, new ObjectMapper());
+		filter = new SessionAuthenticationFilter(getAuthSessionUseCase, cookies, csrf, new ObjectMapper());
 	}
 
 	@Test
@@ -69,7 +68,7 @@ class SessionAuthenticationFilterTest {
 
 	@Test
 	void shouldRejectMutatingRequestWithoutCsrf() throws ServletException, IOException {
-		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(
+		when(getAuthSessionUseCase.execute("session-1")).thenReturn(Optional.of(
 			new RefreshTokenSession("t1", "u1", "session-1", Instant.now().plusSeconds(60), Instant.now(), null, null)
 		));
 
@@ -87,7 +86,7 @@ class SessionAuthenticationFilterTest {
 		RefreshTokenSession session = new RefreshTokenSession(
 			"t1", "u1", "session-1", Instant.now().plusSeconds(60), Instant.now(), null, null
 		);
-		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(session));
+		when(getAuthSessionUseCase.execute("session-1")).thenReturn(Optional.of(session));
 
 		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/persons");
 		request.setCookies(new jakarta.servlet.http.Cookie("consentidos_session", "session-1"));
@@ -111,24 +110,26 @@ class SessionAuthenticationFilterTest {
 
 	@Test
 	void should_clearCookieAndReject_when_sessionUnknown() throws ServletException, IOException {
-		when(refreshTokenSessionRepository.findActiveBySessionId("gone")).thenReturn(Optional.empty());
+		when(getAuthSessionUseCase.execute("gone")).thenReturn(Optional.empty());
 
 		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/persons");
 		request.setCookies(new jakarta.servlet.http.Cookie("consentidos_session", "gone"));
 		MockHttpServletResponse response = new MockHttpServletResponse();
 
-		filter.doFilter(request, response, new MockFilterChain());
+		MockFilterChain chain = new MockFilterChain();
+		filter.doFilter(request, response, chain);
 
 		assertEquals(401, response.getStatus());
 		String setCookie = response.getHeader("Set-Cookie");
 		assertNotNull(setCookie);
 		assertTrue(setCookie.contains("Max-Age=0"));
 		assertNull(request.getAttribute(SessionAuthenticationFilter.SESSION_ATTRIBUTE));
+		assertNull(chain.getRequest());
 	}
 
 	@Test
 	void should_passAuthenticatedMutation_when_csrfPresent() throws ServletException, IOException {
-		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(
+		when(getAuthSessionUseCase.execute("session-1")).thenReturn(Optional.of(
 			new RefreshTokenSession("t1", "u1", "session-1", Instant.now().plusSeconds(60), Instant.now(), null, null)
 		));
 
@@ -141,12 +142,12 @@ class SessionAuthenticationFilterTest {
 
 		assertEquals(200, response.getStatus());
 		assertNotNull(request.getAttribute(SessionAuthenticationFilter.SESSION_ATTRIBUTE));
-		verify(refreshTokenSessionRepository).findActiveBySessionId("session-1");
+		verify(getAuthSessionUseCase).execute("session-1");
 	}
 
 	@Test
 	void should_rejectDeleteWithoutCsrf() throws ServletException, IOException {
-		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(
+		when(getAuthSessionUseCase.execute("session-1")).thenReturn(Optional.of(
 			new RefreshTokenSession("t1", "u1", "session-1", Instant.now().plusSeconds(60), Instant.now(), null, null)
 		));
 

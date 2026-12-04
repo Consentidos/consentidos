@@ -2,7 +2,7 @@ package com.veterinaria.consentidos.features.auth.presentation.filter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
-import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport.CsrfValidationException;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
@@ -41,18 +41,18 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 		"/api/auth/logout"
 	);
 
-	private final RefreshTokenSessionRepository refreshTokenSessionRepository;
+	private final GetAuthSessionUseCase getAuthSessionUseCase;
 	private final AuthSessionCookieSupport sessionCookieSupport;
 	private final AuthCsrfSupport csrfSupport;
 	private final ObjectMapper objectMapper;
 
 	public SessionAuthenticationFilter(
-		RefreshTokenSessionRepository refreshTokenSessionRepository,
+		GetAuthSessionUseCase getAuthSessionUseCase,
 		AuthSessionCookieSupport sessionCookieSupport,
 		AuthCsrfSupport csrfSupport,
 		ObjectMapper objectMapper
 	) {
-		this.refreshTokenSessionRepository = refreshTokenSessionRepository;
+		this.getAuthSessionUseCase = getAuthSessionUseCase;
 		this.sessionCookieSupport = sessionCookieSupport;
 		this.csrfSupport = csrfSupport;
 		this.objectMapper = objectMapper;
@@ -79,7 +79,7 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 			return;
 		}
 
-		Optional<RefreshTokenSession> session = refreshTokenSessionRepository.findActiveBySessionId(sessionId.get());
+		Optional<RefreshTokenSession> session = getAuthSessionUseCase.execute(sessionId.get());
 		if (session.isEmpty()) {
 			sessionCookieSupport.clear(response);
 			writeError(response, request, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", "Authentication required");

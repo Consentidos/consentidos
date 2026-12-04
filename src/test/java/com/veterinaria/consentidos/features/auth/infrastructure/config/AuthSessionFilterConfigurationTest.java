@@ -1,7 +1,7 @@
 package com.veterinaria.consentidos.features.auth.infrastructure.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
 import com.veterinaria.consentidos.features.auth.presentation.filter.SessionAuthenticationFilter;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
@@ -21,8 +21,7 @@ import static org.mockito.Mockito.mock;
 class AuthSessionFilterConfigurationTest {
 
 	@Mock
-	private RefreshTokenSessionRepository refreshTokenSessionRepository =
-		mock(RefreshTokenSessionRepository.class);
+	private GetAuthSessionUseCase getAuthSessionUseCase = mock(GetAuthSessionUseCase.class);
 
 	@Mock
 	private AuthSessionCookieSupport sessionCookieSupport = mock(AuthSessionCookieSupport.class);
@@ -34,7 +33,7 @@ class AuthSessionFilterConfigurationTest {
 	void should_registerFilterOnApiPathsAfterCors() {
 		AuthSessionFilterConfiguration configuration = new AuthSessionFilterConfiguration();
 		SessionAuthenticationFilter filter = configuration.sessionAuthenticationFilter(
-			refreshTokenSessionRepository,
+			getAuthSessionUseCase,
 			sessionCookieSupport,
 			csrfSupport,
 			new ObjectMapper()
