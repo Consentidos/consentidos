@@ -94,12 +94,12 @@ public class AuthController {
 		String sessionId = sessionCookieSupport.read(servletRequest)
 			.orElseThrow(() -> new SecurityException("Authentication required"));
 		return getAuthSessionUseCase.execute(sessionId)
-			.map(active -> AuthSessionProbeResponseDto.of(active.sessionId(), active.expiresAt()))
+			.map(active -> AuthSessionProbeResponseDto.of(active.expiresAt()))
 			.orElseThrow(() -> new SecurityException("Authentication required"));
 	}
 
 	private AuthSessionResponseDto toSessionResponse(AuthSessionOutcome session) {
-		return new AuthSessionResponseDto(session.sessionId(), session.sessionExpiresAt());
+		return new AuthSessionResponseDto(session.sessionExpiresAt());
 	}
 
 	// The container resolves this address; forwarded headers count only for proxies the

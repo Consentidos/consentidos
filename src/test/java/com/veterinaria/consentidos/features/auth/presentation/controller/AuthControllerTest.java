@@ -86,8 +86,8 @@ class AuthControllerTest {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(new LoginBody("token"))))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.sessionId").value("session-1"))
-			.andExpect(jsonPath("$.sessionExpiresAt").exists())
+			.andExpect(jsonPath("$.sessionId").doesNotExist())
+			.andExpect(jsonPath("$.sessionExpiresAt").value("2026-12-08T23:16:21Z"))
 			.andExpect(jsonPath("$.accessToken").doesNotExist())
 			.andExpect(jsonPath("$.refreshToken").doesNotExist())
 			.andExpect(cookie().exists(COOKIE))
@@ -108,7 +108,8 @@ class AuthControllerTest {
 				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-2"))
 				.contentType(MediaType.APPLICATION_JSON))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.sessionId").value("session-2"))
+			.andExpect(jsonPath("$.sessionId").doesNotExist())
+			.andExpect(jsonPath("$.sessionExpiresAt").value("2026-12-08T23:16:21Z"))
 			.andExpect(jsonPath("$.accessToken").doesNotExist())
 			.andExpect(cookie().exists(COOKIE));
 
@@ -159,7 +160,8 @@ class AuthControllerTest {
 				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "session-1")))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.authenticated").value(true))
-			.andExpect(jsonPath("$.sessionId").value("session-1"));
+			.andExpect(jsonPath("$.sessionId").doesNotExist())
+			.andExpect(jsonPath("$.sessionExpiresAt").value("2026-12-08T23:16:21Z"));
 	}
 
 	@Test

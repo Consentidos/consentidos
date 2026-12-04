@@ -450,13 +450,12 @@ abstract class RefreshTokenSessionRepositoryContract {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             for (int i = 0; i < CONCURRENT_REPETITIONS; i++) {
-                final int repetition = i;
-                String userId = "user-login-" + repetition;
-                String oldSessionId = "session-old-" + repetition;
-                String newSessionId = "session-new-" + repetition;
-                String tokenA = "la-" + repetition;
-                String tokenB = "lb-" + repetition;
-                String tokenC = "lc-" + repetition;
+                String userId = "user-login-" + i;
+                String oldSessionId = "session-old-" + i;
+                String newSessionId = "session-new-" + i;
+                String tokenA = "la-" + i;
+                String tokenB = "lb-" + i;
+                String tokenC = "lc-" + i;
                 repository.save(new RefreshTokenSession(
                     tokenA, userId, oldSessionId, Instant.now().plusSeconds(300), Instant.now(), null, null
                 ));
@@ -489,16 +488,16 @@ abstract class RefreshTokenSessionRepositoryContract {
                 assertEquals(
                     tokenC,
                     repository.findActiveByUserId(userId).map(RefreshTokenSession::tokenId).orElse("none"),
-                    "login replacement lost in repetition " + repetition
+                    "login replacement lost in repetition " + i
                 );
                 assertTrue(
                     repository.findActiveBySessionId(oldSessionId).isEmpty(),
-                    "old browser cookie stayed valid after login replace in repetition " + repetition
+                    "old browser cookie stayed valid after login replace in repetition " + i
                 );
                 assertEquals(
                     tokenC,
                     repository.findActiveBySessionId(newSessionId).map(RefreshTokenSession::tokenId).orElse("none"),
-                    "new session not active in repetition " + repetition
+                    "new session not active in repetition " + i
                 );
             }
         } finally {

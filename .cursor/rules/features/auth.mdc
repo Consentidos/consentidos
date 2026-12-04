@@ -14,7 +14,7 @@ Session revocation: `revokeBySessionId` (logout) and `revokeByUserId` (login sin
 are atomic Redis Lua steps so a concurrent `rotateIfActive` cannot leave a replacement token indexed.
 
 ## Non-negotiable
-- Browser never receives `accessToken` / `refreshToken` (JSON, JS-readable cookie, or headers).
+- Browser never receives `accessToken` / `refreshToken` / opaque `sessionId` in JSON (or JS-readable cookies/headers). Session id lives only in the HttpOnly cookie.
 - Sessions and login-attempt counters live in **Redis only** (every profile). Do not add in-memory session/attempt adapters.
 - Refresh rotation is **server-side only** (cookie → Redis). Do not accept `refreshToken` in request bodies.
 - Same-origin deployment (Kong / reverse proxy). Cross-site cookie auth is out of contract.
@@ -29,10 +29,10 @@ Header `X-Token-CSRF: 1` on cookie-authenticated mutations (`/refresh`, `/logout
 ## Endpoints
 | Method | Path | Auth |
 |--------|------|------|
-| `POST` | `/api/auth/login` | Public; body `{ idToken }`; `200` + `Set-Cookie` + `{ sessionId, sessionExpiresAt }` |
-| `POST` | `/api/auth/refresh` | Cookie + CSRF; empty body; session meta + MAY rotate cookie. Keep exposed for SPA session extension. |
+| `POST` | `/api/auth/login` | Public; body `{ idToken }`; `200` + `Set-Cookie` + `{ sessionExpiresAt }` (never `sessionId` in JSON) |
+| `POST` | `/api/auth/refresh` | Cookie + CSRF; empty body; `{ sessionExpiresAt }` + MAY rotate cookie. Keep exposed for SPA session extension. |
 | `POST` | `/api/auth/logout` | CSRF; cookie optional (idempotent); clear cookie |
-| `GET` | `/api/auth/session` | Cookie required; `200` + `{ authenticated: true, ... }` or `401` |
+| `GET` | `/api/auth/session` | Cookie required; `200` + `{ authenticated: true, sessionExpiresAt }` or `401` (no `sessionId` in JSON) |
 
 Public without session: `GET /api/health`, `POST /api/auth/login`, `OPTIONS`.  
 `/session` is protected (filter). `/refresh` and `/logout` skip the filter but enforce CSRF (and cookie for refresh) in the controller.
