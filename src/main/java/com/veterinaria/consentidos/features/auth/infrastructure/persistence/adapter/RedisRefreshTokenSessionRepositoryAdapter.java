@@ -337,8 +337,7 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		Object raw = connection.sync().eval(
 			script,
 			ScriptOutputType.MULTI,
-			new String[] {indexKey, properties.getKeyPrefix()}
-		);
+                indexKey, properties.getKeyPrefix());
 		if (!(raw instanceof List<?> list) || list.isEmpty()) {
 			return Optional.empty();
 		}
