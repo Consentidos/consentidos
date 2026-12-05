@@ -1,8 +1,9 @@
 package com.veterinaria.consentidos.features.auth.presentation.filter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthDependencyUnavailableException;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionCookieProperties;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -157,5 +159,54 @@ class SessionAuthenticationFilterTest {
 
 		assertEquals(403, response.getStatus());
 		assertTrue(response.getContentAsString().contains("CSRF validation failed"));
+	}
+
+	@Test
+	void should_answerServiceUnavailable_when_sessionLookupDependencyFails() throws ServletException, IOException {
+		when(getAuthSessionUseCase.execute("session-1")).thenThrow(
+			AuthDependencyUnavailableException.unavailable("Session lookup unavailable")
+		);
+
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/persons");
+		request.setCookies(new jakarta.servlet.http.Cookie("consentidos_session", "session-1"));
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		filter.doFilter(request, response, chain);
+
+		assertEquals(503, response.getStatus());
+		assertEquals(
+			String.valueOf(AuthDependencyUnavailableException.DEFAULT_RETRY_AFTER_SECONDS),
+			response.getHeader(HttpHeaders.RETRY_AFTER)
+		);
+		assertTrue(response.getContentAsString().contains(AuthDependencyUnavailableException.CLIENT_MESSAGE));
+		assertNull(response.getHeader("Set-Cookie"));
+		assertNull(request.getAttribute(SessionAuthenticationFilter.SESSION_ATTRIBUTE));
+		assertNull(chain.getRequest());
+	}
+
+	@Test
+	void should_answerServiceUnavailable_when_rawRedisFailureEscapesUseCase() throws ServletException, IOException {
+		when(getAuthSessionUseCase.execute("session-1")).thenThrow(new RedisLookupException("down"));
+
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/auth/session");
+		request.setCookies(new jakarta.servlet.http.Cookie("consentidos_session", "session-1"));
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		filter.doFilter(request, response, new MockFilterChain());
+
+		assertEquals(503, response.getStatus());
+		assertEquals(
+			String.valueOf(AuthDependencyUnavailableException.DEFAULT_RETRY_AFTER_SECONDS),
+			response.getHeader(HttpHeaders.RETRY_AFTER)
+		);
+		assertTrue(response.getContentAsString().contains(AuthDependencyUnavailableException.CLIENT_MESSAGE));
+	}
+
+	/** Name contains "Redis" so infrastructure detection treats it as a store outage. */
+	private static final class RedisLookupException extends RuntimeException {
+		private RedisLookupException(String message) {
+			super(message);
+		}
 	}
 }

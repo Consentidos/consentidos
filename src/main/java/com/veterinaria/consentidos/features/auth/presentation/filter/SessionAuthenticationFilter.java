@@ -1,8 +1,9 @@
 package com.veterinaria.consentidos.features.auth.presentation.filter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.application.usecase.GetAuthSessionUseCase;
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthDependencyUnavailableException;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport.CsrfValidationException;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthSessionCookieSupport;
@@ -10,6 +11,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
@@ -79,7 +81,23 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 			return;
 		}
 
-		Optional<RefreshTokenSession> session = getAuthSessionUseCase.execute(sessionId.get());
+		Optional<RefreshTokenSession> session;
+		try {
+			session = getAuthSessionUseCase.execute(sessionId.get());
+		} catch (AuthDependencyUnavailableException ex) {
+			writeDependencyUnavailable(response, request, ex);
+			return;
+		} catch (RuntimeException ex) {
+			if (!isInfrastructureFailure(ex)) {
+				throw ex;
+			}
+			writeDependencyUnavailable(
+				response,
+				request,
+				AuthDependencyUnavailableException.unavailable("Session lookup unavailable", ex)
+			);
+			return;
+		}
 		if (session.isEmpty()) {
 			writeError(response, request, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", "Authentication required");
 			return;
@@ -105,6 +123,21 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 			|| HttpMethod.DELETE.matches(method);
 	}
 
+	private void writeDependencyUnavailable(
+		HttpServletResponse response,
+		HttpServletRequest request,
+		AuthDependencyUnavailableException ex
+	) throws IOException {
+		response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()));
+		writeError(
+			response,
+			request,
+			HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+			"Service Unavailable",
+			AuthDependencyUnavailableException.CLIENT_MESSAGE
+		);
+	}
+
 	private void writeError(
 		HttpServletResponse response,
 		HttpServletRequest request,
@@ -121,5 +154,20 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 		body.put("message", message);
 		body.put("path", request.getRequestURI());
 		objectMapper.writeValue(response.getOutputStream(), body);
+	}
+
+	private static boolean isInfrastructureFailure(Throwable ex) {
+		for (Throwable current = ex; current != null; current = current.getCause()) {
+			String name = current.getClass().getName();
+			if (name.startsWith("io.lettuce.")
+				|| name.contains("Redis")
+				|| name.startsWith("org.springframework.dao.")
+				|| name.startsWith("org.hibernate.")
+				|| name.startsWith("jakarta.persistence.")
+				|| name.startsWith("java.sql.")) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

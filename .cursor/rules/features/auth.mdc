@@ -47,7 +47,7 @@ Public without session: `GET /api/health`, `POST /api/auth/login`, `OPTIONS`.
 `/session` is protected (filter). `/refresh` and `/logout` skip the filter but enforce CSRF (and cookie for refresh) in the controller.
 
 ## Filter
-`SessionAuthenticationFilter` on `/api/*` (registered via `AuthSessionFilterConfiguration`): cookie → Redis → principal; CSRF on POST/PUT/PATCH/DELETE. Skips health + auth login/refresh/logout. All other `/api/**` (including `/api/persons`, `/api/auth/session`) require a valid session cookie. Rejected session → `401` without `Set-Cookie`.
+`SessionAuthenticationFilter` on `/api/*` (registered via `AuthSessionFilterConfiguration`): cookie → Redis → principal; CSRF on POST/PUT/PATCH/DELETE. Skips health + auth login/refresh/logout. All other `/api/**` (including `/api/persons`, `/api/auth/session`) require a valid session cookie. Rejected session → `401` without `Set-Cookie`. Redis/DB outages during lookup → opaque `503` + `Retry-After` from the filter (advice is unreachable there).
 
 ## CORS
 When `CORS_ALLOWED_ORIGINS` non-empty: `Allow-Credentials: true`, allow the configured

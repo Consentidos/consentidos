@@ -1,7 +1,8 @@
 package com.veterinaria.consentidos.features.auth.application.usecase;
 
-import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
+import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthDependencyUnavailableException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
 import org.junit.jupiter.api.Test;
@@ -82,13 +83,34 @@ class GetAuthSessionUseCaseTest {
 	}
 
 	@Test
-	void should_propagateUserRepositoryFailure() {
+	void should_propagateNonInfrastructureUserRepositoryFailure() {
 		RefreshTokenSession session = new RefreshTokenSession(
 			"token-1", "user-1", "session-1", Instant.now().plusSeconds(60), Instant.now(), null, null
 		);
 		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(session));
-		when(authUserRepository.findActiveByUserId("user-1")).thenThrow(new IllegalStateException("database unavailable"));
+		when(authUserRepository.findActiveByUserId("user-1")).thenThrow(new IllegalStateException("bug"));
 
 		assertThrows(IllegalStateException.class, () -> useCase.execute("session-1"));
+	}
+
+	@Test
+	void should_mapRedisLookupFailureToDependencyUnavailable() {
+		when(refreshTokenSessionRepository.findActiveBySessionId("session-1"))
+			.thenThrow(new RedisLookupException("down"));
+
+		AuthDependencyUnavailableException ex = assertThrows(
+			AuthDependencyUnavailableException.class, () -> useCase.execute("session-1")
+		);
+
+		assertEquals(AuthDependencyUnavailableException.CLIENT_MESSAGE, ex.getMessage());
+		assertEquals("Session lookup unavailable", ex.detail());
+		verify(authUserRepository, never()).findActiveByUserId(anyString());
+	}
+
+	/** Name contains "Redis" so infrastructure detection treats it as a store outage. */
+	private static final class RedisLookupException extends RuntimeException {
+		private RedisLookupException(String message) {
+			super(message);
+		}
 	}
 }
