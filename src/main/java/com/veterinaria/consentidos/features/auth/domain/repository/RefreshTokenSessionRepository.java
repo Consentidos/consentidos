@@ -2,6 +2,7 @@ package com.veterinaria.consentidos.features.auth.domain.repository;
 
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 
+import java.time.Instant;
 import java.util.Optional;
 
 public interface RefreshTokenSessionRepository {
@@ -33,7 +34,13 @@ public interface RefreshTokenSessionRepository {
      */
     void revokeByUserId(String userId, String reason);
 
-    boolean rotateIfActive(
+    /**
+     * Rotates {@code currentTokenId} to {@code nextSession} when it is still the active token.
+     * Rejects expired replacements and never shortens expiry versus the current session.
+     *
+     * @return committed {@code expiresAt} when rotation succeeds; empty when not rotatable
+     */
+    Optional<Instant> rotateIfActive(
         String userId,
         String currentTokenId,
         RefreshTokenSession nextSession,
@@ -43,8 +50,10 @@ public interface RefreshTokenSessionRepository {
     /**
      * Atomically resolves the current token for {@code sessionId} and rotates it to {@code nextSession}.
      * Does not trust a previously loaded tokenId, so a concurrent refresh cannot force a spurious failure
-     * after a stale find. Returns {@code false} when the session is missing or no longer rotatable.
+     * after a stale find. Rejects expired replacements and never shortens expiry versus the current session.
+     *
+     * @return committed {@code expiresAt} when rotation succeeds; empty when missing or not rotatable
      */
-    boolean rotateBySessionId(String sessionId, RefreshTokenSession nextSession, String reason);
+    Optional<Instant> rotateBySessionId(String sessionId, RefreshTokenSession nextSession, String reason);
 }
 

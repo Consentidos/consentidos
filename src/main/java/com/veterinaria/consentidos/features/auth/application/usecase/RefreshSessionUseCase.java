@@ -70,15 +70,12 @@ public class RefreshSessionUseCase {
 			null
 		);
 
-		boolean rotated = refreshTokenSessionRepository.rotateBySessionId(
+		Instant committedExpiresAt = refreshTokenSessionRepository.rotateBySessionId(
 			command.sessionId(),
 			nextSession,
 			"rotated"
-		);
-		if (!rotated) {
-			throw AuthenticationFailedException.authenticationRequired("Refresh token already revoked");
-		}
+		).orElseThrow(() -> AuthenticationFailedException.authenticationRequired("Refresh token already revoked"));
 
-		return new AuthSessionOutcome(savedSession.sessionId(), cappedExpiresAt);
+		return new AuthSessionOutcome(savedSession.sessionId(), committedExpiresAt);
 	}
 }

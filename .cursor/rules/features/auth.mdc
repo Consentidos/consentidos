@@ -12,9 +12,11 @@ Hardening that remains: `email_verified`, login attempt lockout, Kong client IP,
 
 Session store (Redis): `save` atomically replaces the previous active session for the user
 (revokes hash + clears its by-session). Lookups (`findActiveBySessionId` / `findActiveByUserId`)
-and revokes (`revokeBySessionId` / `revokeByUserId`) are atomic Lua. Refresh uses
+and revokes (`revokeBySessionId` / `revokeByUserId`) are atomic Lua; expiry is filtered in Java
+with `Instant` comparison (ISO string lexical compare is unsafe). Refresh uses
 `rotateBySessionId` (re-resolves the current token for the cookie; retries if a concurrent
-rotate advanced the pointer) so a stale find cannot force a spurious 401.
+rotate advanced the pointer) so a stale find cannot force a spurious 401. Rotation rejects
+expired replacements, never shortens committed expiry, and returns that committed `expiresAt`.
 
 ## Non-negotiable
 - Browser never receives `accessToken` / `refreshToken` / opaque `sessionId` in JSON (or JS-readable cookies/headers). Session id lives only in the HttpOnly cookie.

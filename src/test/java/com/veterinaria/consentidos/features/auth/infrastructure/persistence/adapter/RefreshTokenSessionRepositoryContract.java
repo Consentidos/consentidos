@@ -116,9 +116,9 @@ abstract class RefreshTokenSessionRepositoryContract {
         RefreshTokenSessionRepository repository = newRepository();
         repository.save(session("token-1", 300));
 
-        boolean rotated = repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated");
+        Optional<Instant> rotated = repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated");
 
-        assertTrue(rotated);
+        assertTrue(rotated.isPresent());
         assertEquals("token-2", repository.findActiveByUserId("user-1").orElseThrow().tokenId());
         RefreshTokenSession previous = repository.findByTokenId("token-1").orElseThrow();
         assertTrue(previous.isRevoked());
@@ -131,9 +131,9 @@ abstract class RefreshTokenSessionRepositoryContract {
         repository.save(session("token-1", 300));
         repository.save(session("token-9", 300));
 
-        boolean rotated = repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated");
+        Optional<Instant> rotated = repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated");
 
-        assertFalse(rotated);
+        assertTrue(rotated.isEmpty());
         assertTrue(repository.findByTokenId("token-2").isEmpty());
     }
 
@@ -149,7 +149,7 @@ abstract class RefreshTokenSessionRepositoryContract {
             for (String next : List.of("token-2", "token-3")) {
                 jobs.add(() -> {
                     latch.await();
-                    return repository.rotateIfActive("user-1", "token-1", session(next, 600), "rotated");
+                    return repository.rotateIfActive("user-1", "token-1", session(next, 600), "rotated").isPresent();
                 });
             }
 
@@ -297,12 +297,12 @@ abstract class RefreshTokenSessionRepositoryContract {
             "token-exp", "user-1", "session-1", Instant.now().minusSeconds(1), Instant.now().minusSeconds(120), null, null
         ));
 
-        assertFalse(repository.rotateIfActive("user-1", "token-exp", session("token-next", 600), "rotated"));
+        assertTrue(repository.rotateIfActive("user-1", "token-exp", session("token-next", 600), "rotated").isEmpty());
 
         repository.save(session("token-valid", 300));
         repository.revokeBySessionId("session-1", "logout");
 
-        assertFalse(repository.rotateIfActive("user-1", "token-valid", session("token-next-2", 600), "rotated"));
+        assertTrue(repository.rotateIfActive("user-1", "token-valid", session("token-next-2", 600), "rotated").isEmpty());
     }
 
     @Test
@@ -355,7 +355,7 @@ abstract class RefreshTokenSessionRepositoryContract {
                             tokenB, userId, sessionId, Instant.now().plusSeconds(600), Instant.now(), null, null
                         ),
                         "rotated"
-                    );
+                    ).isPresent();
                 });
                 Future<?> logout = executor.submit(() -> {
                     start.await();
@@ -392,7 +392,7 @@ abstract class RefreshTokenSessionRepositoryContract {
 
         repository.revokeBySessionId("session-1", "logout");
 
-        assertFalse(repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated"));
+        assertTrue(repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated").isEmpty());
         assertTrue(repository.findByTokenId("token-2").isEmpty());
         assertTrue(repository.findActiveBySessionId("session-1").isEmpty());
     }
@@ -422,7 +422,7 @@ abstract class RefreshTokenSessionRepositoryContract {
                             tokenB, userId, sessionId, Instant.now().plusSeconds(600), Instant.now(), null, null
                         ),
                         "rotated"
-                    );
+                    ).isPresent();
                 });
                 Future<?> revoke = executor.submit(() -> {
                     start.await();
@@ -459,7 +459,7 @@ abstract class RefreshTokenSessionRepositoryContract {
 
         repository.revokeByUserId("user-1", "single_session_replaced");
 
-        assertFalse(repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated"));
+        assertTrue(repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated").isEmpty());
         assertTrue(repository.findByTokenId("token-2").isEmpty());
         assertTrue(repository.findActiveByUserId("user-1").isEmpty());
     }
@@ -549,7 +549,7 @@ abstract class RefreshTokenSessionRepositoryContract {
                             tokenB, userId, sessionId, Instant.now().plusSeconds(600), Instant.now(), null, null
                         ),
                         "rotated"
-                    );
+                    ).isPresent();
                 });
                 Future<Optional<RefreshTokenSession>> byUser = executor.submit(() -> {
                     start.await();
@@ -590,17 +590,52 @@ abstract class RefreshTokenSessionRepositoryContract {
     void rotateBySessionIdShouldRotateWhateverTokenCurrentlyOwnsTheSession() {
         RefreshTokenSessionRepository repository = newRepository();
         repository.save(session("token-1", 300));
-        assertTrue(repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated"));
+        assertTrue(repository.rotateIfActive("user-1", "token-1", session("token-2", 600), "rotated").isPresent());
 
-        boolean rotated = repository.rotateBySessionId(
+        Optional<Instant> rotated = repository.rotateBySessionId(
             "session-1",
             session("token-3", 900),
             "rotated"
         );
 
-        assertTrue(rotated);
+        assertTrue(rotated.isPresent());
         assertEquals("token-3", repository.findActiveBySessionId("session-1").orElseThrow().tokenId());
         assertTrue(repository.findByTokenId("token-2").orElseThrow().isRevoked());
+    }
+
+    @Test
+    void rotateShouldRejectExpiredReplacementAndKeepCurrentExpiryMonotonic() {
+        RefreshTokenSessionRepository repository = newRepository();
+        Instant longerExpiry = Instant.now().plusSeconds(600);
+        Instant issuedAt = Instant.now().minusSeconds(30);
+        repository.save(new RefreshTokenSession(
+            "token-1", "user-1", "session-1", longerExpiry, issuedAt, null, null
+        ));
+
+        assertTrue(repository.rotateIfActive(
+            "user-1",
+            "token-1",
+            new RefreshTokenSession(
+                "token-expired-next", "user-1", "session-1",
+                Instant.now().minusSeconds(1), issuedAt, null, null
+            ),
+            "rotated"
+        ).isEmpty());
+        assertEquals("token-1", repository.findActiveBySessionId("session-1").orElseThrow().tokenId());
+
+        Instant shorterExpiry = longerExpiry.minusSeconds(120);
+        Optional<Instant> committed = repository.rotateBySessionId(
+            "session-1",
+            new RefreshTokenSession(
+                "token-2", "user-1", "session-1", shorterExpiry, issuedAt, null, null
+            ),
+            "rotated"
+        );
+
+        assertEquals(longerExpiry, committed.orElseThrow());
+        RefreshTokenSession active = repository.findActiveBySessionId("session-1").orElseThrow();
+        assertEquals("token-2", active.tokenId());
+        assertEquals(longerExpiry, active.expiresAt());
     }
 
     @Test
@@ -608,14 +643,14 @@ abstract class RefreshTokenSessionRepositoryContract {
         RefreshTokenSessionRepository repository = newRepository();
         repository.save(session("token-1", 300));
 
-        assertFalse(repository.rotateBySessionId("missing", session("token-x", 600), "rotated"));
-        assertFalse(repository.rotateBySessionId(
+        assertTrue(repository.rotateBySessionId("missing", session("token-x", 600), "rotated").isEmpty());
+        assertTrue(repository.rotateBySessionId(
             "session-1",
             new RefreshTokenSession(
                 "token-x", "user-1", "other-session", Instant.now().plusSeconds(600), Instant.now(), null, null
             ),
             "rotated"
-        ));
+        ).isEmpty());
         assertEquals("token-1", repository.findActiveBySessionId("session-1").orElseThrow().tokenId());
     }
 
@@ -643,7 +678,7 @@ abstract class RefreshTokenSessionRepositoryContract {
                             tokenB, userId, sessionId, Instant.now().plusSeconds(600), Instant.now(), null, null
                         ),
                         "rotated"
-                    );
+                    ).isPresent();
                 });
                 Future<Boolean> second = executor.submit(() -> {
                     start.await();
@@ -653,7 +688,7 @@ abstract class RefreshTokenSessionRepositoryContract {
                             tokenC, userId, sessionId, Instant.now().plusSeconds(600), Instant.now(), null, null
                         ),
                         "rotated"
-                    );
+                    ).isPresent();
                 });
 
                 boolean firstWon = first.get();

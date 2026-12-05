@@ -67,7 +67,7 @@ class RefreshSessionUseCaseTest {
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
 			.thenReturn(new JwtTokenService.SignedToken("refresh-new", slidingExpiry, "refresh-id"));
 		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
-			.thenReturn(true);
+			.thenReturn(Optional.of(slidingExpiry));
 
 		AuthSessionOutcome result = useCase.execute(new RefreshSessionCommand("session-1"));
 
@@ -95,7 +95,7 @@ class RefreshSessionUseCaseTest {
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
 			.thenReturn(new JwtTokenService.SignedToken("refresh-new", slidingPastAbsolute, "refresh-id"));
 		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
-			.thenReturn(true);
+			.thenReturn(Optional.of(absoluteDeadline));
 
 		AuthSessionOutcome result = useCase.execute(new RefreshSessionCommand("session-1"));
 
@@ -140,9 +140,31 @@ class RefreshSessionUseCaseTest {
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
 			.thenReturn(new JwtTokenService.SignedToken("refresh-new", Instant.now().plusSeconds(3600), "refresh-id"));
 		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
-			.thenReturn(false);
+			.thenReturn(Optional.empty());
 
 		assertThrows(AuthenticationFailedException.class, () -> useCase.execute(new RefreshSessionCommand("session-1")));
+	}
+
+	@Test
+	void executeShouldReturnCommittedExpiryFromRotateWhenMonotonicClampApplies() {
+		Instant issuedAt = Instant.now().minusSeconds(60);
+		Instant slidingExpiry = Instant.now().plusSeconds(3_600);
+		Instant committedExpiry = slidingExpiry.plusSeconds(120);
+		RefreshTokenSession saved = new RefreshTokenSession(
+			"token-old", "user-1", "session-1", issuedAt.plusSeconds(300), issuedAt, null, null
+		);
+		AuthUser user = new AuthUser("user-1", "google-sub", "user@mail.com", "User", true);
+
+		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(saved));
+		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
+		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
+			.thenReturn(new JwtTokenService.SignedToken("refresh-new", slidingExpiry, "refresh-id"));
+		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
+			.thenReturn(Optional.of(committedExpiry));
+
+		AuthSessionOutcome result = useCase.execute(new RefreshSessionCommand("session-1"));
+
+		assertEquals(committedExpiry, result.sessionExpiresAt());
 	}
 
 	@Test

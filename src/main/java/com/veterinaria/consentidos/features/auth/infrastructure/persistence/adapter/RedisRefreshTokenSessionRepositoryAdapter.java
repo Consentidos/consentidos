@@ -28,7 +28,7 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	/**
 	 * Replaces any previous active session for the user, then writes the new hash and indexes.
 	 * KEYS[1]=session, KEYS[2]=active-user, KEYS[3]=by-session, KEYS[4]=key-prefix;
-	 * ARGV[1]=ttlSeconds, ARGV[2]=tokenId, ARGV[3]=revokedAt, ARGV[4]=replaceReason, ARGV[5..]=hash pairs.
+	 * ARGV[1]=ttlSeconds, ARGV[2]=tokenId, ARGV[3]=revokedAt, ARGV[4]=replaceReason, ARGV[5.]=hash pairs.
 	 */
 	private static final String SAVE_SCRIPT = """
         local previous = redis.call('GET', KEYS[2])
@@ -53,7 +53,9 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	/**
 	 * Resolves cookie sessionId only when the token is still the user's active-user pointer.
 	 * Stale by-session indexes are deleted. Returns the session hash flat pairs, or empty.
-	 * KEYS[1]=by-session, KEYS[2]=key-prefix; ARGV[1]=now ISO-8601.
+	 * Expiry is not compared here: {@code Instant.toString()} has variable fractional precision,
+	 * so lexical {@code <} is unsafe; Java filters with {@link Instant} after parse.
+	 * KEYS[1]=by-session, KEYS[2]=key-prefix.
 	 */
 	private static final String FIND_ACTIVE_BY_SESSION_SCRIPT = """
         local tokenId = redis.call('GET', KEYS[1])
@@ -76,7 +78,7 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
             return {}
         end
         local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
-        if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
+        if (not expiresAt) or (expiresAt == false) or (expiresAt == '') then
             return {}
         end
         return redis.call('HGETALL', sessionKey)
@@ -85,7 +87,8 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	/**
 	 * Resolves active-user → session hash in one step so a concurrent rotate cannot make the
 	 * lookup observe a revoked predecessor and report empty while a replacement is active.
-	 * KEYS[1]=active-user, KEYS[2]=key-prefix; ARGV[1]=now ISO-8601.
+	 * Expiry is filtered in Java after parse (see find-by-session script).
+	 * KEYS[1]=active-user, KEYS[2]=key-prefix.
 	 */
 	private static final String FIND_ACTIVE_BY_USER_SCRIPT = """
         local tokenId = redis.call('GET', KEYS[1])
@@ -98,7 +101,7 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
             return {}
         end
         local expiresAt = redis.call('HGET', sessionKey, 'expiresAt')
-        if (not expiresAt) or (expiresAt == false) or (expiresAt < ARGV[1]) then
+        if (not expiresAt) or (expiresAt == false) or (expiresAt == '') then
             return {}
         end
         return redis.call('HGETALL', sessionKey)
@@ -262,7 +265,12 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 	}
 
 	@Override
-	public boolean rotateIfActive(String userId, String currentTokenId, RefreshTokenSession nextSession, String reason) {
+	public Optional<Instant> rotateIfActive(
+		String userId,
+		String currentTokenId,
+		RefreshTokenSession nextSession,
+		String reason
+	) {
 		String activeKey = activeUserKey(userId);
 		String bySession = bySessionKey(nextSession.sessionId());
 		String currentSessionKey = sessionKey(currentTokenId);
@@ -271,7 +279,7 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		try (StatefulRedisConnection<String, String> txConnection = redisClient.connect()) {
 			RedisCommands<String, String> txCommands = txConnection.sync();
 			for (int attempt = 0; attempt < 3; attempt++) {
-				Boolean rotated = tryRotateOnce(
+				RotateAttempt rotated = tryRotateOnce(
 					txCommands,
 					activeKey,
 					bySession,
@@ -281,41 +289,47 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 					nextSession,
 					reason
 				);
-				if (Boolean.TRUE.equals(rotated)) {
-					return true;
+				if (rotated.kind == RotateAttemptKind.SUCCESS) {
+					return Optional.of(rotated.committedExpiresAt);
 				}
-				if (Boolean.FALSE.equals(rotated)) {
-					return false;
+				if (rotated.kind == RotateAttemptKind.REJECTED) {
+					return Optional.empty();
 				}
 			}
 		}
 
-		return false;
+		return Optional.empty();
 	}
 
 	@Override
-	public boolean rotateBySessionId(String sessionId, RefreshTokenSession nextSession, String reason) {
+	public Optional<Instant> rotateBySessionId(String sessionId, RefreshTokenSession nextSession, String reason) {
 		if (sessionId == null || sessionId.isBlank() || !sessionId.equals(nextSession.sessionId())) {
-			return false;
+			return Optional.empty();
 		}
 		RedisCommands<String, String> commands = connection.sync();
 		for (int attempt = 0; attempt < 3; attempt++) {
 			String currentTokenId = commands.get(bySessionKey(sessionId));
 			if (currentTokenId == null || currentTokenId.isBlank()) {
-				return false;
+				return Optional.empty();
 			}
-			if (rotateIfActive(nextSession.userId(), currentTokenId, nextSession, reason)) {
-				return true;
+			Optional<Instant> committed = rotateIfActive(
+				nextSession.userId(),
+				currentTokenId,
+				nextSession,
+				reason
+			);
+			if (committed.isPresent()) {
+				return committed;
 			}
 			String latestTokenId = commands.get(bySessionKey(sessionId));
 			if (latestTokenId == null || latestTokenId.isBlank()) {
-				return false;
+				return Optional.empty();
 			}
 			if (latestTokenId.equals(currentTokenId)) {
-				return false;
+				return Optional.empty();
 			}
 		}
-		return false;
+		return Optional.empty();
 	}
 
 	@SuppressWarnings("unchecked")
@@ -323,9 +337,7 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		Object raw = connection.sync().eval(
 			script,
 			ScriptOutputType.MULTI,
-			new String[] {indexKey, properties.getKeyPrefix()},
-			Instant.now().toString()
-		);
+                indexKey, properties.getKeyPrefix());
 		if (!(raw instanceof List<?> list) || list.isEmpty()) {
 			return Optional.empty();
 		}
@@ -333,10 +345,14 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		if (values.isEmpty()) {
 			return Optional.empty();
 		}
-		return Optional.of(fromHash(values));
+		RefreshTokenSession session = fromHash(values);
+		if (session.isRevoked() || !session.expiresAt().isAfter(Instant.now())) {
+			return Optional.empty();
+		}
+		return Optional.of(session);
 	}
 
-	private Boolean tryRotateOnce(
+	private RotateAttempt tryRotateOnce(
 		RedisCommands<String, String> commands,
 		String activeKey,
 		String bySessionKey,
@@ -350,20 +366,42 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 		String activeTokenId = commands.get(activeKey);
 		if (!currentTokenId.equals(activeTokenId)) {
 			commands.unwatch();
-			return false;
+			return RotateAttempt.rejected();
 		}
 
 		Map<String, String> currentHash = commands.hgetall(currentSessionKey);
 		if (currentHash == null || currentHash.isEmpty()) {
 			commands.unwatch();
-			return false;
+			return RotateAttempt.rejected();
 		}
 
 		RefreshTokenSession current = fromHash(currentHash);
-		if (current.isRevoked() || current.expiresAt().isBefore(Instant.now())) {
+		Instant now = Instant.now();
+		if (current.isRevoked() || !current.expiresAt().isAfter(now)) {
 			commands.unwatch();
-			return false;
+			return RotateAttempt.rejected();
 		}
+
+		Instant committedExpiresAt = nextSession.expiresAt();
+		if (committedExpiresAt == null || !committedExpiresAt.isAfter(now)) {
+			commands.unwatch();
+			return RotateAttempt.rejected();
+		}
+		if (committedExpiresAt.isBefore(current.expiresAt())) {
+			committedExpiresAt = current.expiresAt();
+		}
+
+		RefreshTokenSession committedNext = committedExpiresAt.equals(nextSession.expiresAt())
+			? nextSession
+			: new RefreshTokenSession(
+				nextSession.tokenId(),
+				nextSession.userId(),
+				nextSession.sessionId(),
+				committedExpiresAt,
+				nextSession.issuedAt(),
+				nextSession.revokedAt(),
+				nextSession.revokedReason()
+			);
 
 		RefreshTokenSession revoked = new RefreshTokenSession(
 			current.tokenId(),
@@ -371,25 +409,46 @@ public class RedisRefreshTokenSessionRepositoryAdapter implements RefreshTokenSe
 			current.sessionId(),
 			current.expiresAt(),
 			current.issuedAt(),
-			Instant.now(),
+			now,
 			reason
 		);
 
 		commands.multi();
 		commands.hset(currentSessionKey, toHash(revoked));
 		commands.expire(currentSessionKey, ttlSeconds(revoked.expiresAt()));
-		commands.hset(nextSessionKey, toHash(nextSession));
-		commands.expire(nextSessionKey, ttlSeconds(nextSession.expiresAt()));
-		commands.set(activeKey, nextSession.tokenId());
-		commands.expire(activeKey, ttlSeconds(nextSession.expiresAt()));
-		commands.set(bySessionKey, nextSession.tokenId());
-		commands.expire(bySessionKey, ttlSeconds(nextSession.expiresAt()));
+		commands.hset(nextSessionKey, toHash(committedNext));
+		commands.expire(nextSessionKey, ttlSeconds(committedNext.expiresAt()));
+		commands.set(activeKey, committedNext.tokenId());
+		commands.expire(activeKey, ttlSeconds(committedNext.expiresAt()));
+		commands.set(bySessionKey, committedNext.tokenId());
+		commands.expire(bySessionKey, ttlSeconds(committedNext.expiresAt()));
 		TransactionResult result = commands.exec();
 		if (result.wasDiscarded()) {
-			return null;
+			return RotateAttempt.conflict();
 		}
-		return true;
+		return RotateAttempt.success(committedExpiresAt);
 	}
+
+	private enum RotateAttemptKind {
+		SUCCESS,
+		REJECTED,
+		CONFLICT
+	}
+
+	private record RotateAttempt(RotateAttemptKind kind, Instant committedExpiresAt) {
+
+		private static RotateAttempt success(Instant committedExpiresAt) {
+				return new RotateAttempt(RotateAttemptKind.SUCCESS, committedExpiresAt);
+			}
+
+			private static RotateAttempt rejected() {
+				return new RotateAttempt(RotateAttemptKind.REJECTED, null);
+			}
+
+			private static RotateAttempt conflict() {
+				return new RotateAttempt(RotateAttemptKind.CONFLICT, null);
+			}
+		}
 
 	private Map<String, String> flatListToMap(List<Object> flat) {
 		Map<String, String> values = new HashMap<>();

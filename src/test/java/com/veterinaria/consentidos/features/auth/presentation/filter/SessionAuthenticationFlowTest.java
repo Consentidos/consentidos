@@ -181,7 +181,7 @@ class SessionAuthenticationFlowTest {
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
 			.thenReturn(new JwtTokenService.SignedToken("refresh-token", expires, "token-rotated"));
 		when(sessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
-			.thenReturn(true);
+			.thenReturn(Optional.of(expires));
 		when(loginUseCase.execute(any(LoginWithGoogleCommand.class)))
 			.thenReturn(new AuthSessionOutcome("new-session", expires));
 
