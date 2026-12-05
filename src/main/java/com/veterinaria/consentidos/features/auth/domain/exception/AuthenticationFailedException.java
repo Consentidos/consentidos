@@ -48,8 +48,8 @@ public final class AuthenticationFailedException extends RuntimeException {
 	}
 
 	private enum Kind {
-		INVALID_CREDENTIALS("Invalid login credentials"),
-		AUTHENTICATION_REQUIRED("Authentication required");
+		INVALID_CREDENTIALS(AuthenticationFailedException.INVALID_CREDENTIALS),
+		AUTHENTICATION_REQUIRED(AuthenticationFailedException.AUTHENTICATION_REQUIRED);
 
 		private final String clientMessage;
 
