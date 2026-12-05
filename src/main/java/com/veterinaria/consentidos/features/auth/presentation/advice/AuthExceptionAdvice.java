@@ -1,5 +1,6 @@
 package com.veterinaria.consentidos.features.auth.presentation.advice;
 
+import com.veterinaria.consentidos.core.middleware.SafeErrorPath;
 import com.veterinaria.consentidos.features.auth.domain.exception.AuthDependencyUnavailableException;
 import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
@@ -24,8 +25,6 @@ import java.util.Map;
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class AuthExceptionAdvice {
-
-	private static final int MAX_SAFE_PATH_LENGTH = 256;
 
 	@ExceptionHandler(AuthenticationFailedException.class)
 	public ResponseEntity<Map<String, Object>> handleAuthenticationFailed(
@@ -81,45 +80,7 @@ public class AuthExceptionAdvice {
 		body.put("error", HtmlUtils.htmlEscape(error));
 		body.put("message", HtmlUtils.htmlEscape(message));
 		// HtmlUtils must wrap the request-derived value at this call site for SAST.
-		body.put("path", HtmlUtils.htmlEscape(rawSafePath(request)));
+		body.put("path", HtmlUtils.htmlEscape(SafeErrorPath.raw(request)));
 		return body;
-	}
-
-	/**
-	 * WebRequest descriptions can include attacker-controlled URI text. Keep only a short,
-	 * path-safe subset so error JSON is not an XSS sink.
-	 */
-	static String safePath(WebRequest request) {
-		return HtmlUtils.htmlEscape(rawSafePath(request));
-	}
-
-	private static String rawSafePath(WebRequest request) {
-		String raw = request.getDescription(false);
-		if (raw == null || raw.isBlank()) {
-			return "";
-		}
-		String path = raw.startsWith("uri=") ? raw.substring(4) : raw;
-		StringBuilder safe = new StringBuilder(Math.min(path.length(), MAX_SAFE_PATH_LENGTH));
-		for (int i = 0; i < path.length() && safe.length() < MAX_SAFE_PATH_LENGTH; i++) {
-			char c = path.charAt(i);
-			// Stop at query/fragment/matrix or any non-path character (do not skip — skipping
-			// would glue attacker text like "script" onto the path).
-			if (!isSafePathChar(c)) {
-				break;
-			}
-			safe.append(c);
-		}
-		return safe.toString();
-	}
-
-	private static boolean isSafePathChar(char c) {
-		return (c >= 'a' && c <= 'z')
-			|| (c >= 'A' && c <= 'Z')
-			|| (c >= '0' && c <= '9')
-			|| c == '/'
-			|| c == '-'
-			|| c == '_'
-			|| c == '.'
-			|| c == ':';
 	}
 }

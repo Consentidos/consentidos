@@ -201,7 +201,7 @@ class GoogleIdentityVerifierAdapterTest {
 	}
 
 	@Test
-	void should_mapVerifiedTokenThroughVerifyIdToken() throws Exception {
+	void should_mapVerifiedTokenThroughVerifyIdToken() {
 		GoogleIdToken token = mock(GoogleIdToken.class);
 		when(token.getPayload()).thenReturn(payload("user@gmail.com", true));
 		GoogleIdentityVerifierAdapter verifying = new GoogleIdentityVerifierAdapter(

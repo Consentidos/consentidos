@@ -256,45 +256,4 @@ class ErrorHandlerTest {
         assertEquals(exception.getMessage(), body.get("message"));
         assertEquals("/api/persons", body.get("path"));
     }
-
-    @Test
-    @DisplayName("Should sanitize request path against XSS payloads")
-    void testSafePathAgainstScriptAndQueryPayloads() {
-        when(webRequest.getDescription(false))
-            .thenReturn("uri=/api/auth/login<script>alert(1)</script>?x=<img>");
-
-        assertEquals("/api/auth/login", ErrorHandler.safePath(webRequest));
-    }
-
-    @Test
-    @DisplayName("Should return empty path when description is missing")
-    void testSafePathWhenDescriptionMissing() {
-        when(webRequest.getDescription(false)).thenReturn(null);
-        assertEquals("", ErrorHandler.safePath(webRequest));
-    }
-
-    @Test
-    @DisplayName("Should return empty path when description is blank")
-    void testSafePathWhenDescriptionBlank() {
-        when(webRequest.getDescription(false)).thenReturn("   ");
-        assertEquals("", ErrorHandler.safePath(webRequest));
-    }
-
-    @Test
-    @DisplayName("Should accept description without uri prefix")
-    void testSafePathWithoutUriPrefix() {
-        when(webRequest.getDescription(false)).thenReturn("/api/auth/refresh");
-        assertEquals("/api/auth/refresh", ErrorHandler.safePath(webRequest));
-    }
-
-    @Test
-    @DisplayName("Should truncate path at max safe length")
-    void testSafePathTruncatesAtMaxLength() {
-        when(webRequest.getDescription(false)).thenReturn("uri=/" + "a".repeat(300));
-
-        String path = ErrorHandler.safePath(webRequest);
-
-        assertEquals(256, path.length());
-        assertEquals("/" + "a".repeat(255), path);
-    }
 }

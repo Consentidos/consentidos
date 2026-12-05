@@ -26,8 +26,6 @@ import java.util.Map;
 @ControllerAdvice
 public class ErrorHandler {
 
-    private static final int MAX_SAFE_PATH_LENGTH = 256;
-
     /**
      * Handles validation errors
      */
@@ -50,7 +48,7 @@ public class ErrorHandler {
         response.put("error", HtmlUtils.htmlEscape("Validation Failed"));
         response.put("message", HtmlUtils.htmlEscape("Invalid input parameters"));
         response.put("errors", errors);
-        response.put("path", HtmlUtils.htmlEscape(rawSafePath(request)));
+        response.put("path", HtmlUtils.htmlEscape(SafeErrorPath.raw(request)));
 
         return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
     }
@@ -202,44 +200,8 @@ public class ErrorHandler {
         response.put("error", HtmlUtils.htmlEscape(error));
         response.put("message", HtmlUtils.htmlEscape(message));
         // HtmlUtils must wrap the request-derived value at this call site for SAST.
-        response.put("path", HtmlUtils.htmlEscape(rawSafePath(request)));
+        response.put("path", HtmlUtils.htmlEscape(SafeErrorPath.raw(request)));
 
         return response;
-    }
-
-    /**
-     * WebRequest descriptions can include attacker-controlled URI text. Keep only a short,
-     * path-safe subset; callers must HTML-escape before putting into a response body.
-     */
-    static String safePath(WebRequest request) {
-        return HtmlUtils.htmlEscape(rawSafePath(request));
-    }
-
-    private static String rawSafePath(WebRequest request) {
-        String raw = request.getDescription(false);
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        String path = raw.startsWith("uri=") ? raw.substring(4) : raw;
-        StringBuilder safe = new StringBuilder(Math.min(path.length(), MAX_SAFE_PATH_LENGTH));
-        for (int i = 0; i < path.length() && safe.length() < MAX_SAFE_PATH_LENGTH; i++) {
-            char c = path.charAt(i);
-            if (!isSafePathChar(c)) {
-                break;
-            }
-            safe.append(c);
-        }
-        return safe.toString();
-    }
-
-    private static boolean isSafePathChar(char c) {
-        return (c >= 'a' && c <= 'z')
-            || (c >= 'A' && c <= 'Z')
-            || (c >= '0' && c <= '9')
-            || c == '/'
-            || c == '-'
-            || c == '_'
-            || c == '.'
-            || c == ':';
     }
 }

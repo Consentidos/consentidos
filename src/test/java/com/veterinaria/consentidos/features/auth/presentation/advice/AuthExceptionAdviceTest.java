@@ -100,43 +100,4 @@ class AuthExceptionAdviceTest {
 		assertEquals(AuthDependencyUnavailableException.CLIENT_MESSAGE, body.get("message"));
 		assertNotEquals(ex.detail(), body.get("message"));
 	}
-
-	@Test
-	void should_sanitizePath_againstScriptAndQueryPayloads() {
-		when(webRequest.getDescription(false))
-			.thenReturn("uri=/api/auth/login<script>alert(1)</script>?x=<img>");
-
-		assertEquals("/api/auth/login", AuthExceptionAdvice.safePath(webRequest));
-	}
-
-	@Test
-	void should_returnEmptyPath_when_descriptionMissing() {
-		when(webRequest.getDescription(false)).thenReturn(null);
-
-		assertEquals("", AuthExceptionAdvice.safePath(webRequest));
-	}
-
-	@Test
-	void should_returnEmptyPath_when_descriptionBlank() {
-		when(webRequest.getDescription(false)).thenReturn("   ");
-
-		assertEquals("", AuthExceptionAdvice.safePath(webRequest));
-	}
-
-	@Test
-	void should_acceptDescriptionWithoutUriPrefix() {
-		when(webRequest.getDescription(false)).thenReturn("/api/auth/refresh");
-
-		assertEquals("/api/auth/refresh", AuthExceptionAdvice.safePath(webRequest));
-	}
-
-	@Test
-	void should_truncatePath_atMaxSafeLength() {
-		when(webRequest.getDescription(false)).thenReturn("uri=/" + "a".repeat(300));
-
-		String path = AuthExceptionAdvice.safePath(webRequest);
-
-		assertEquals(256, path.length());
-		assertEquals("/" + "a".repeat(255), path);
-	}
 }

@@ -7,8 +7,8 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolic
 import java.time.Duration;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthConfigurationPropertiesTest {
@@ -106,7 +106,7 @@ class AuthConfigurationPropertiesTest {
 
     @Test
     void authPropertiesConfigurationShouldBeConstructible() {
-        assertNotNull(new AuthPropertiesConfiguration());
+        assertDoesNotThrow(AuthPropertiesConfiguration::new);
     }
 }
 
