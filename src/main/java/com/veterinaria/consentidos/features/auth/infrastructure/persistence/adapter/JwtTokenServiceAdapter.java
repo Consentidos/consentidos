@@ -31,7 +31,13 @@ public class JwtTokenServiceAdapter implements JwtTokenService {
 
 	@Override
 	public SignedToken createRefreshToken(AuthUser user, String sessionId, String tokenId) {
-		Instant expiresAt = Instant.now().plusSeconds(properties.getRefreshTtlSeconds());
+		// Login stores this expiry as-is; keep it within the absolute session lifetime.
+		// RefreshSessionUseCase still re-caps against issuedAt + absolute TTL on rotate.
+		long ttlSeconds = Math.min(
+			properties.getRefreshTtlSeconds(),
+			properties.getSessionAbsoluteTtlSeconds()
+		);
+		Instant expiresAt = Instant.now().plusSeconds(ttlSeconds);
 		return new SignedToken("", expiresAt, tokenId);
 	}
 }
