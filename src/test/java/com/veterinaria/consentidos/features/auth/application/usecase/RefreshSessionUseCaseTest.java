@@ -4,13 +4,15 @@ import com.veterinaria.consentidos.features.auth.application.command.RefreshSess
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
-import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
+import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthTokenProperties;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -21,60 +23,122 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class RefreshSessionUseCaseTest {
 
-	@Mock
-	private JwtTokenService jwtTokenService = mock(JwtTokenService.class);
+	private static final long ABSOLUTE_TTL_SECONDS = 7_200L;
 
 	@Mock
-	private RefreshTokenSessionRepository refreshTokenSessionRepository =
-		mock(RefreshTokenSessionRepository.class);
+	private JwtTokenService jwtTokenService;
 
 	@Mock
-	private AuthUserRepository authUserRepository = mock(AuthUserRepository.class);
+	private RefreshTokenSessionRepository refreshTokenSessionRepository;
 
-	@InjectMocks
+	@Mock
+	private AuthUserRepository authUserRepository;
+
 	private RefreshSessionUseCase useCase;
 
+	@BeforeEach
+	void setUp() {
+		useCase = new RefreshSessionUseCase(
+			jwtTokenService,
+			refreshTokenSessionRepository,
+			authUserRepository,
+			tokenProperties()
+		);
+	}
+
 	@Test
-	void executeShouldRotateBySessionIdAndReturnSessionOutcome() {
-		Instant now = Instant.now();
+	void executeShouldRotateBySessionIdPreserveIssuedAtAndReturnSessionOutcome() {
+		Instant issuedAt = Instant.now().minusSeconds(60);
+		Instant slidingExpiry = Instant.now().plusSeconds(3_600);
 		RefreshTokenSession saved = new RefreshTokenSession(
-			"token-old", "user-1", "session-1", now.plusSeconds(300), now.minusSeconds(60), null, null
+			"token-old", "user-1", "session-1", issuedAt.plusSeconds(300), issuedAt, null, null
 		);
 		AuthUser user = new AuthUser("user-1", "google-sub", "user@mail.com", "User", true);
 
 		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(saved));
 		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
-			.thenReturn(new JwtTokenService.SignedToken("refresh-new", now.plusSeconds(3600), "refresh-id"));
+			.thenReturn(new JwtTokenService.SignedToken("refresh-new", slidingExpiry, "refresh-id"));
 		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
 			.thenReturn(true);
 
 		AuthSessionOutcome result = useCase.execute(new RefreshSessionCommand("session-1"));
 
 		assertEquals("session-1", result.sessionId());
-		assertEquals(now.plusSeconds(3600), result.sessionExpiresAt());
-		verify(refreshTokenSessionRepository).rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated"));
+		assertEquals(slidingExpiry, result.sessionExpiresAt());
+
+		ArgumentCaptor<RefreshTokenSession> captor = ArgumentCaptor.forClass(RefreshTokenSession.class);
+		verify(refreshTokenSessionRepository).rotateBySessionId(eq("session-1"), captor.capture(), eq("rotated"));
+		assertEquals(issuedAt, captor.getValue().issuedAt());
+		assertEquals(slidingExpiry, captor.getValue().expiresAt());
 	}
 
 	@Test
-	void executeShouldFailWhenRotationLosesRace() {
-		Instant now = Instant.now();
+	void executeShouldCapExpiryAtAbsoluteDeadline() {
+		Instant issuedAt = Instant.now().minusSeconds(6_000);
+		Instant absoluteDeadline = issuedAt.plusSeconds(ABSOLUTE_TTL_SECONDS);
+		Instant slidingPastAbsolute = absoluteDeadline.plusSeconds(3_600);
 		RefreshTokenSession saved = new RefreshTokenSession(
-			"token-old", "user-1", "session-1", now.plusSeconds(300), now.minusSeconds(60), null, null
+			"token-old", "user-1", "session-1", absoluteDeadline.minusSeconds(60), issuedAt, null, null
 		);
 		AuthUser user = new AuthUser("user-1", "google-sub", "user@mail.com", "User", true);
 
 		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(saved));
 		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
 		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
-			.thenReturn(new JwtTokenService.SignedToken("refresh-new", now.plusSeconds(3600), "refresh-id"));
+			.thenReturn(new JwtTokenService.SignedToken("refresh-new", slidingPastAbsolute, "refresh-id"));
+		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
+			.thenReturn(true);
+
+		AuthSessionOutcome result = useCase.execute(new RefreshSessionCommand("session-1"));
+
+		assertEquals(absoluteDeadline, result.sessionExpiresAt());
+		ArgumentCaptor<RefreshTokenSession> captor = ArgumentCaptor.forClass(RefreshTokenSession.class);
+		verify(refreshTokenSessionRepository).rotateBySessionId(eq("session-1"), captor.capture(), eq("rotated"));
+		assertEquals(issuedAt, captor.getValue().issuedAt());
+		assertEquals(absoluteDeadline, captor.getValue().expiresAt());
+	}
+
+	@Test
+	void executeShouldFailWhenAbsoluteLifetimeExceeded() {
+		Instant issuedAt = Instant.now().minusSeconds(ABSOLUTE_TTL_SECONDS + 10);
+		RefreshTokenSession saved = new RefreshTokenSession(
+			"token-old", "user-1", "session-1", Instant.now().plusSeconds(60), issuedAt, null, null
+		);
+		AuthUser user = new AuthUser("user-1", "google-sub", "user@mail.com", "User", true);
+
+		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(saved));
+		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
+
+		AuthenticationFailedException error = assertThrows(
+			AuthenticationFailedException.class, () -> useCase.execute(new RefreshSessionCommand("session-1"))
+		);
+
+		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, error.getMessage());
+		assertEquals("Session absolute lifetime exceeded", error.detail());
+		verify(jwtTokenService, never()).createRefreshToken(any(), any(), any());
+		verify(refreshTokenSessionRepository, never()).rotateBySessionId(any(), any(), any());
+	}
+
+	@Test
+	void executeShouldFailWhenRotationLosesRace() {
+		Instant issuedAt = Instant.now().minusSeconds(60);
+		RefreshTokenSession saved = new RefreshTokenSession(
+			"token-old", "user-1", "session-1", issuedAt.plusSeconds(300), issuedAt, null, null
+		);
+		AuthUser user = new AuthUser("user-1", "google-sub", "user@mail.com", "User", true);
+
+		when(refreshTokenSessionRepository.findActiveBySessionId("session-1")).thenReturn(Optional.of(saved));
+		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.of(user));
+		when(jwtTokenService.createRefreshToken(eq(user), eq("session-1"), any(String.class)))
+			.thenReturn(new JwtTokenService.SignedToken("refresh-new", Instant.now().plusSeconds(3600), "refresh-id"));
 		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
 			.thenReturn(false);
 
@@ -101,5 +165,17 @@ class RefreshSessionUseCaseTest {
 		);
 		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, error.getMessage());
 		assertEquals("User is not active", error.detail());
+	}
+
+	private static AuthTokenProperties tokenProperties() {
+		return new AuthTokenProperties(
+			"consentidos-auth",
+			"consentidos-web",
+			900L,
+			3_600L,
+				RefreshSessionUseCaseTest.ABSOLUTE_TTL_SECONDS,
+			"",
+			""
+		);
 	}
 }

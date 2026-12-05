@@ -45,7 +45,8 @@ class JwtTokenServiceAdapterTest {
 			"consentidos-auth",
 			"consentidos-web",
 			accessTtlSeconds,
-				3600,
+			3600,
+			604800,
 			"",
 			""
 		);

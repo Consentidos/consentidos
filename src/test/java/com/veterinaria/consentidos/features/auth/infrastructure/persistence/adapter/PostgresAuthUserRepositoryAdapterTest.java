@@ -35,22 +35,22 @@ class PostgresAuthUserRepositoryAdapterTest {
 
 	@Test
 	void should_findActiveByGoogleSub() {
-		AuthUserJpaEntity entity = activeEntity(UUID.randomUUID(), "sub-1", "user@mail.com");
+		AuthUserJpaEntity entity = activeEntity(UUID.randomUUID(), "sub-1");
 		when(authUserJpaRepository.findByGoogleSubAndActiveTrue("sub-1")).thenReturn(Optional.of(entity));
 
 		AuthUser user = adapter.findActiveByGoogleSub("sub-1").orElseThrow();
 
 		assertEquals("sub-1", user.googleSub());
-		assertEquals("user@mail.com", user.email());
+		assertEquals(entity.getEmail(), user.email());
 	}
 
 	@Test
 	void should_findActiveByEmail() {
-		AuthUserJpaEntity entity = activeEntity(UUID.randomUUID(), null, "user@mail.com");
-		when(authUserJpaRepository.findByEmailIgnoreCaseAndActiveTrue("user@mail.com"))
+		AuthUserJpaEntity entity = activeEntity(UUID.randomUUID(), null);
+		when(authUserJpaRepository.findByEmailIgnoreCaseAndActiveTrue(entity.getEmail()))
 			.thenReturn(Optional.of(entity));
 
-		assertTrue(adapter.findActiveByEmail("user@mail.com").isPresent());
+		assertTrue(adapter.findActiveByEmail(entity.getEmail()).isPresent());
 	}
 
 	@Test
@@ -63,7 +63,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 	void should_findActiveByUserId() {
 		UUID id = UUID.randomUUID();
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
-			.thenReturn(Optional.of(activeEntity(id, "sub-1", "user@mail.com")));
+			.thenReturn(Optional.of(activeEntity(id, "sub-1")));
 
 		assertEquals(id.toString(), adapter.findActiveByUserId(id.toString()).orElseThrow().userId());
 	}
@@ -87,7 +87,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 	@Test
 	void should_returnSameUser_when_googleSubAlreadyBound() {
 		UUID id = UUID.randomUUID();
-		AuthUserJpaEntity entity = activeEntity(id, "sub-1", "user@mail.com");
+		AuthUserJpaEntity entity = activeEntity(id, "sub-1");
 		when(authUserJpaRepository.findByIdAndActiveTrue(id)).thenReturn(Optional.of(entity));
 
 		AuthUser user = adapter.bindGoogleSub(id.toString(), "sub-1");
@@ -101,7 +101,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 	void should_rejectBind_when_anotherGoogleSubIsAlreadyBound() {
 		UUID id = UUID.randomUUID();
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
-			.thenReturn(Optional.of(activeEntity(id, "sub-existing", "user@mail.com")));
+			.thenReturn(Optional.of(activeEntity(id, "sub-existing")));
 
 		assertThrows(AuthenticationFailedException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-new"));
 		verify(authUserJpaRepository, never())
@@ -111,8 +111,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 	@Test
 	void should_bindGoogleSub_when_userHasNoGoogleSubYet() {
 		UUID id = UUID.randomUUID();
-		AuthUserJpaEntity unbound = activeEntity(id, null, "user@mail.com");
-		AuthUserJpaEntity bound = activeEntity(id, "sub-1", "user@mail.com");
+		AuthUserJpaEntity unbound = activeEntity(id, null);
+		AuthUserJpaEntity bound = activeEntity(id, "sub-1");
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
 			.thenReturn(Optional.of(unbound))
 			.thenReturn(Optional.of(bound));
@@ -129,7 +129,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 	void should_rejectBind_when_googleSubCollides() {
 		UUID id = UUID.randomUUID();
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
-			.thenReturn(Optional.of(activeEntity(id, null, "user@mail.com")));
+			.thenReturn(Optional.of(activeEntity(id, null)));
 		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
 			.thenThrow(new DataIntegrityViolationException("dup"));
 
@@ -142,8 +142,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 	@Test
 	void should_rejectBind_when_conditionalUpdateAffectsNoRows() {
 		UUID id = UUID.randomUUID();
-		AuthUserJpaEntity unbound = activeEntity(id, null, "user@mail.com");
-		AuthUserJpaEntity takenByOtherBind = activeEntity(id, "sub-other", "user@mail.com");
+		AuthUserJpaEntity unbound = activeEntity(id, null);
+		AuthUserJpaEntity takenByOtherBind = activeEntity(id, "sub-other");
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
 			.thenReturn(Optional.of(unbound))
 			.thenReturn(Optional.of(takenByOtherBind));
@@ -159,8 +159,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 	@Test
 	void should_returnUser_when_concurrentBindWonWithSameSub() {
 		UUID id = UUID.randomUUID();
-		AuthUserJpaEntity unbound = activeEntity(id, null, "user@mail.com");
-		AuthUserJpaEntity boundByPeer = activeEntity(id, "sub-1", "user@mail.com");
+		AuthUserJpaEntity unbound = activeEntity(id, null);
+		AuthUserJpaEntity boundByPeer = activeEntity(id, "sub-1");
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
 			.thenReturn(Optional.of(unbound))
 			.thenReturn(Optional.of(boundByPeer));
@@ -177,7 +177,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 	void should_rejectBind_when_reloadAfterSuccessfulUpdateFindsNoUser() {
 		UUID id = UUID.randomUUID();
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
-			.thenReturn(Optional.of(activeEntity(id, null, "user@mail.com")))
+			.thenReturn(Optional.of(activeEntity(id, null)))
 			.thenReturn(Optional.empty());
 		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
 			.thenReturn(1);
@@ -192,7 +192,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 	void should_rejectBind_when_reloadAfterZeroUpdateFindsNoUser() {
 		UUID id = UUID.randomUUID();
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
-			.thenReturn(Optional.of(activeEntity(id, null, "user@mail.com")))
+			.thenReturn(Optional.of(activeEntity(id, null)))
 			.thenReturn(Optional.empty());
 		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
 			.thenReturn(0);
@@ -212,5 +212,9 @@ class PostgresAuthUserRepositoryAdapterTest {
 		entity.setDisplayName("User");
 		entity.setActive(true);
 		return entity;
+	}
+
+	private static AuthUserJpaEntity activeEntity(UUID id, String googleSub) {
+		return activeEntity(id, googleSub, "user-" + id + "@mail.com");
 	}
 }

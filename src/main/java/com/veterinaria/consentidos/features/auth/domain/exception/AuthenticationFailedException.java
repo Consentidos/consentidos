@@ -9,34 +9,56 @@ public final class AuthenticationFailedException extends RuntimeException {
 	public static final String INVALID_CREDENTIALS = "Invalid login credentials";
 	public static final String AUTHENTICATION_REQUIRED = "Authentication required";
 
+	private final Kind kind;
 	private final String detail;
 
-	private AuthenticationFailedException(String clientMessage, String detail, Throwable cause) {
-		super(clientMessage, cause);
-		this.detail = detail == null || detail.isBlank() ? clientMessage : detail;
+	private AuthenticationFailedException(Kind kind, String detail, Throwable cause) {
+		super(kind.clientMessage(), cause);
+		this.kind = kind;
+		this.detail = detail == null || detail.isBlank() ? kind.clientMessage() : detail;
 	}
 
 	public String detail() {
 		return detail;
 	}
 
+	/** Stable browser-facing message; never derived from request or provider text. */
+	public String clientMessage() {
+		return kind.clientMessage();
+	}
+
 	public static AuthenticationFailedException invalidCredentials() {
-		return new AuthenticationFailedException(INVALID_CREDENTIALS, null, null);
+		return new AuthenticationFailedException(Kind.INVALID_CREDENTIALS, null, null);
 	}
 
 	public static AuthenticationFailedException invalidCredentials(String detail) {
-		return new AuthenticationFailedException(INVALID_CREDENTIALS, detail, null);
+		return new AuthenticationFailedException(Kind.INVALID_CREDENTIALS, detail, null);
 	}
 
 	public static AuthenticationFailedException invalidCredentials(String detail, Throwable cause) {
-		return new AuthenticationFailedException(INVALID_CREDENTIALS, detail, cause);
+		return new AuthenticationFailedException(Kind.INVALID_CREDENTIALS, detail, cause);
 	}
 
 	public static AuthenticationFailedException authenticationRequired() {
-		return new AuthenticationFailedException(AUTHENTICATION_REQUIRED, null, null);
+		return new AuthenticationFailedException(Kind.AUTHENTICATION_REQUIRED, null, null);
 	}
 
 	public static AuthenticationFailedException authenticationRequired(String detail) {
-		return new AuthenticationFailedException(AUTHENTICATION_REQUIRED, detail, null);
+		return new AuthenticationFailedException(Kind.AUTHENTICATION_REQUIRED, detail, null);
+	}
+
+	private enum Kind {
+		INVALID_CREDENTIALS("Invalid login credentials"),
+		AUTHENTICATION_REQUIRED("Authentication required");
+
+		private final String clientMessage;
+
+		Kind(String clientMessage) {
+			this.clientMessage = clientMessage;
+		}
+
+		String clientMessage() {
+			return clientMessage;
+		}
 	}
 }

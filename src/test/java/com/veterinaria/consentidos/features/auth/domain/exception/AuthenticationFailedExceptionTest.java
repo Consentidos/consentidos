@@ -13,6 +13,7 @@ class AuthenticationFailedExceptionTest {
 		AuthenticationFailedException ex = AuthenticationFailedException.invalidCredentials("Invalid Google id_token");
 
 		assertEquals(AuthenticationFailedException.INVALID_CREDENTIALS, ex.getMessage());
+		assertEquals(AuthenticationFailedException.INVALID_CREDENTIALS, ex.clientMessage());
 		assertEquals("Invalid Google id_token", ex.detail());
 		assertNull(ex.getCause());
 	}
@@ -48,6 +49,7 @@ class AuthenticationFailedExceptionTest {
 		AuthenticationFailedException ex = AuthenticationFailedException.authenticationRequired("User is not active");
 
 		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, ex.getMessage());
+		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, ex.clientMessage());
 		assertEquals("User is not active", ex.detail());
 	}
 

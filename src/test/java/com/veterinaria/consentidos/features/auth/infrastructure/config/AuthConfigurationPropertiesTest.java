@@ -9,19 +9,19 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthConfigurationPropertiesTest {
 
     @Test
     void authTokenPropertiesShouldFallbackToDefaultsWhenBlankOrInvalid() {
-        AuthTokenProperties properties = new AuthTokenProperties("", "", 0, -1, null, null);
+        AuthTokenProperties properties = new AuthTokenProperties("", "", 0, -1, 0, null, null);
 
         assertEquals("consentidos-auth", properties.getIssuer());
         assertEquals("consentidos-web", properties.getAudience());
         assertEquals(900L, properties.getAccessTtlSeconds());
         assertEquals(604800L, properties.getRefreshTtlSeconds());
+        assertEquals(604800L, properties.getSessionAbsoluteTtlSeconds());
         assertEquals("", properties.getPrivateKeyPem());
         assertEquals("", properties.getPublicKeyPem());
     }
@@ -35,7 +35,14 @@ class AuthConfigurationPropertiesTest {
 
         assertEquals(List.of("client-a", "client-b"), properties.getClientIds());
         assertEquals(List.of("gmail.com", "corp.local"), properties.getAllowedDomains());
-        assertThrows(UnsupportedOperationException.class, () -> properties.getClientIds().add("new-client"));
+        assertTrue(
+            properties.getClientIds().getClass().getName().contains("ImmutableCollections"),
+            "clientIds must be an unmodifiable list"
+        );
+        assertTrue(
+            properties.getAllowedDomains().getClass().getName().contains("ImmutableCollections"),
+            "allowedDomains must be an unmodifiable list"
+        );
     }
 
     @Test

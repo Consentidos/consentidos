@@ -14,6 +14,7 @@ import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenServi
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionCookieProperties;
+import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthTokenProperties;
 import com.veterinaria.consentidos.features.auth.presentation.controller.AuthController;
 import com.veterinaria.consentidos.features.auth.presentation.dto.response.AuthSessionResponseDto;
 import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport;
@@ -66,7 +67,20 @@ class SessionAuthenticationFlowTest {
 		AuthCsrfSupport csrf = new AuthCsrfSupport(new AuthCsrfProperties("X-Token-CSRF", "1"));
 		AuthController authController = new AuthController(
 			loginUseCase,
-			new RefreshSessionUseCase(jwtTokenService, sessionRepository, userRepository),
+			new RefreshSessionUseCase(
+				jwtTokenService,
+				sessionRepository,
+				userRepository,
+				new AuthTokenProperties(
+					"consentidos-auth",
+					"consentidos-web",
+					900L,
+					3600L,
+					604800L,
+					"",
+					""
+				)
+			),
 			mock(LogoutUseCase.class),
 			cookies,
 			csrf

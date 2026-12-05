@@ -60,9 +60,10 @@ class AuthExceptionAdviceTest {
 
 		ResponseEntity<Map<String, Object>> response = advice.handleAuthenticationFailed(ex, webRequest);
 
-		assertNotNull(response.getBody());
-		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, response.getBody().get("message"));
-		assertNotEquals("Refresh token not found", response.getBody().get("message"));
+		Map<String, Object> body = response.getBody();
+		assertNotNull(body);
+		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, body.get("message"));
+		assertNotEquals("Refresh token not found", body.get("message"));
 	}
 
 	@Test
@@ -73,9 +74,10 @@ class AuthExceptionAdviceTest {
 		);
 
 		assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
-		assertNotNull(response.getBody());
-		assertEquals("Forbidden", response.getBody().get("error"));
-		assertEquals("CSRF validation failed", response.getBody().get("message"));
+		Map<String, Object> body = response.getBody();
+		assertNotNull(body);
+		assertEquals("Forbidden", body.get("error"));
+		assertEquals("CSRF validation failed", body.get("message"));
 	}
 
 	@Test

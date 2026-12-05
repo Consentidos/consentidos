@@ -77,7 +77,7 @@ public class InMemoryAuthUserRepositoryAdapter implements AuthUserRepository {
             googleSub,
             current.email(),
             current.displayName(),
-            current.active()
+            true
         );
         index(bound);
         return bound;

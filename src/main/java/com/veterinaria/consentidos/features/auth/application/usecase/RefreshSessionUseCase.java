@@ -8,6 +8,7 @@ import com.veterinaria.consentidos.features.auth.domain.exception.Authentication
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthTokenProperties;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -19,15 +20,18 @@ public class RefreshSessionUseCase {
 	private final JwtTokenService jwtTokenService;
 	private final RefreshTokenSessionRepository refreshTokenSessionRepository;
 	private final AuthUserRepository authUserRepository;
+	private final AuthTokenProperties tokenProperties;
 
 	public RefreshSessionUseCase(
 		JwtTokenService jwtTokenService,
 		RefreshTokenSessionRepository refreshTokenSessionRepository,
-		AuthUserRepository authUserRepository
+		AuthUserRepository authUserRepository,
+		AuthTokenProperties tokenProperties
 	) {
 		this.jwtTokenService = jwtTokenService;
 		this.refreshTokenSessionRepository = refreshTokenSessionRepository;
 		this.authUserRepository = authUserRepository;
+		this.tokenProperties = tokenProperties;
 	}
 
 	/** Rotates the server-side refresh session; browser only gets session cookie meta. */
@@ -38,6 +42,13 @@ public class RefreshSessionUseCase {
 		AuthUser user = authUserRepository.findActiveByUserId(savedSession.userId())
 			.orElseThrow(() -> AuthenticationFailedException.authenticationRequired("User is not active"));
 
+		Instant now = Instant.now();
+		Instant absoluteDeadline = savedSession.issuedAt()
+			.plusSeconds(tokenProperties.getSessionAbsoluteTtlSeconds());
+		if (!now.isBefore(absoluteDeadline)) {
+			throw AuthenticationFailedException.authenticationRequired("Session absolute lifetime exceeded");
+		}
+
 		String newRefreshTokenId = UUID.randomUUID().toString();
 		JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(
 			user,
@@ -45,12 +56,16 @@ public class RefreshSessionUseCase {
 			newRefreshTokenId
 		);
 
+		Instant cappedExpiresAt = refresh.expiresAt().isBefore(absoluteDeadline)
+			? refresh.expiresAt()
+			: absoluteDeadline;
+
 		RefreshTokenSession nextSession = new RefreshTokenSession(
 			newRefreshTokenId,
 			user.userId(),
 			savedSession.sessionId(),
-			refresh.expiresAt(),
-			Instant.now(),
+			cappedExpiresAt,
+			savedSession.issuedAt(),
 			null,
 			null
 		);
@@ -64,6 +79,6 @@ public class RefreshSessionUseCase {
 			throw AuthenticationFailedException.authenticationRequired("Refresh token already revoked");
 		}
 
-		return new AuthSessionOutcome(savedSession.sessionId(), refresh.expiresAt());
+		return new AuthSessionOutcome(savedSession.sessionId(), cappedExpiresAt);
 	}
 }

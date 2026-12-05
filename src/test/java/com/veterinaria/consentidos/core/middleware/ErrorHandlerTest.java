@@ -1,5 +1,6 @@
 package com.veterinaria.consentidos.core.middleware;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,8 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
+import com.veterinaria.consentidos.features.person.domain.exception.PersonAlreadyExistsException;
+import com.veterinaria.consentidos.features.person.domain.exception.PersonNotFoundException;
 
 import java.time.Duration;
 import java.util.List;
@@ -29,6 +32,7 @@ import static org.mockito.Mockito.*;
 class ErrorHandlerTest {
     
     private ErrorHandler errorHandler;
+    private AutoCloseable mocks;
     
     @Mock
     private MethodArgumentNotValidException validationException;
@@ -41,8 +45,13 @@ class ErrorHandlerTest {
     
     @BeforeEach
     void setUp() {
-        MockitoAnnotations.openMocks(this);
+        mocks = MockitoAnnotations.openMocks(this);
         errorHandler = new ErrorHandler();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        mocks.close();
     }
     
     @Test
@@ -211,5 +220,81 @@ class ErrorHandlerTest {
         assertEquals("Malformed Request", body.get("error"));
         assertEquals("Request body is missing or unreadable", body.get("message"));
         assertEquals("/api/auth/login", body.get("path"));
+    }
+
+    @Test
+    @DisplayName("Should handle person not found")
+    void testHandlePersonNotFound() {
+        PersonNotFoundException exception = new PersonNotFoundException(42L);
+        when(webRequest.getDescription(false)).thenReturn("uri=/api/persons/42");
+
+        ResponseEntity<Map<String, Object>> response = errorHandler.handlePersonNotFoundException(exception, webRequest);
+
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertEquals(404, body.get("status"));
+        assertEquals("Not Found", body.get("error"));
+        assertEquals(exception.getMessage(), body.get("message"));
+        assertEquals("/api/persons/42", body.get("path"));
+    }
+
+    @Test
+    @DisplayName("Should handle person already exists")
+    void testHandlePersonAlreadyExists() {
+        PersonAlreadyExistsException exception = new PersonAlreadyExistsException("123");
+        when(webRequest.getDescription(false)).thenReturn("uri=/api/persons");
+
+        ResponseEntity<Map<String, Object>> response =
+            errorHandler.handlePersonAlreadyExistsException(exception, webRequest);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertEquals(409, body.get("status"));
+        assertEquals("Conflict", body.get("error"));
+        assertEquals(exception.getMessage(), body.get("message"));
+        assertEquals("/api/persons", body.get("path"));
+    }
+
+    @Test
+    @DisplayName("Should sanitize request path against XSS payloads")
+    void testSafePathAgainstScriptAndQueryPayloads() {
+        when(webRequest.getDescription(false))
+            .thenReturn("uri=/api/auth/login<script>alert(1)</script>?x=<img>");
+
+        assertEquals("/api/auth/login", ErrorHandler.safePath(webRequest));
+    }
+
+    @Test
+    @DisplayName("Should return empty path when description is missing")
+    void testSafePathWhenDescriptionMissing() {
+        when(webRequest.getDescription(false)).thenReturn(null);
+        assertEquals("", ErrorHandler.safePath(webRequest));
+    }
+
+    @Test
+    @DisplayName("Should return empty path when description is blank")
+    void testSafePathWhenDescriptionBlank() {
+        when(webRequest.getDescription(false)).thenReturn("   ");
+        assertEquals("", ErrorHandler.safePath(webRequest));
+    }
+
+    @Test
+    @DisplayName("Should accept description without uri prefix")
+    void testSafePathWithoutUriPrefix() {
+        when(webRequest.getDescription(false)).thenReturn("/api/auth/refresh");
+        assertEquals("/api/auth/refresh", ErrorHandler.safePath(webRequest));
+    }
+
+    @Test
+    @DisplayName("Should truncate path at max safe length")
+    void testSafePathTruncatesAtMaxLength() {
+        when(webRequest.getDescription(false)).thenReturn("uri=/" + "a".repeat(300));
+
+        String path = ErrorHandler.safePath(webRequest);
+
+        assertEquals(256, path.length());
+        assertEquals("/" + "a".repeat(255), path);
     }
 }
