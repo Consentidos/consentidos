@@ -7,6 +7,7 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptDecis
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
@@ -50,7 +51,7 @@ class LoginWithGoogleUseCaseAttemptLimitTest {
 			new FakeLoginAttemptRepository(),
 			new LoginAttemptPolicies(address, account)
 		);
-		when(verifier.verifyIdToken("bad")).thenThrow(new SecurityException("Invalid Google id_token"));
+		when(verifier.verifyIdToken("bad")).thenThrow(AuthenticationFailedException.invalidCredentials("Invalid Google id_token"));
 		when(verifier.verifyIdToken("good")).thenReturn(
 			new GoogleIdentity("sub-1", "user@mail.com", "User", null, "issuer", "aud"));
 		AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
@@ -65,19 +66,19 @@ class LoginWithGoogleUseCaseAttemptLimitTest {
 
 	@Test
 	void aSuccessfulLoginShouldNotEraseTheFailuresCountedForItsAddress() {
-		assertThrows(SecurityException.class, () -> login("bad"));
-		assertThrows(SecurityException.class, () -> login("bad"));
+		assertThrows(AuthenticationFailedException.class, () -> login("bad"));
+		assertThrows(AuthenticationFailedException.class, () -> login("bad"));
 
 		login("good");
 
-		assertThrows(SecurityException.class, () -> login("bad"));
+		assertThrows(AuthenticationFailedException.class, () -> login("bad"));
 		assertThrows(LoginTemporarilyBlockedException.class, () -> login("good"));
 	}
 
 	@Test
 	void anAddressBlockShouldHoldWhateverTokenTheAttemptCarries() {
 		for (int i = 0; i < 3; i++) {
-			assertThrows(SecurityException.class, () -> login("bad"));
+			assertThrows(AuthenticationFailedException.class, () -> login("bad"));
 		}
 
 		assertThrows(LoginTemporarilyBlockedException.class, () -> login("good"));

@@ -7,6 +7,7 @@ import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSessi
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -77,14 +78,14 @@ class RefreshSessionUseCaseTest {
 		when(refreshTokenSessionRepository.rotateBySessionId(eq("session-1"), any(RefreshTokenSession.class), eq("rotated")))
 			.thenReturn(false);
 
-		assertThrows(SecurityException.class, () -> useCase.execute(new RefreshSessionCommand("session-1")));
+		assertThrows(AuthenticationFailedException.class, () -> useCase.execute(new RefreshSessionCommand("session-1")));
 	}
 
 	@Test
 	void executeShouldFailWhenSessionMissing() {
 		when(refreshTokenSessionRepository.findActiveBySessionId("missing")).thenReturn(Optional.empty());
 
-		assertThrows(SecurityException.class, () -> useCase.execute(new RefreshSessionCommand("missing")));
+		assertThrows(AuthenticationFailedException.class, () -> useCase.execute(new RefreshSessionCommand("missing")));
 	}
 
 	@Test
@@ -95,9 +96,10 @@ class RefreshSessionUseCaseTest {
 		));
 		when(authUserRepository.findActiveByUserId("user-1")).thenReturn(Optional.empty());
 
-		SecurityException error = assertThrows(
-			SecurityException.class, () -> useCase.execute(new RefreshSessionCommand("session-1"))
+		AuthenticationFailedException error = assertThrows(
+			AuthenticationFailedException.class, () -> useCase.execute(new RefreshSessionCommand("session-1"))
 		);
-		assertEquals("User is not active", error.getMessage());
+		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, error.getMessage());
+		assertEquals("User is not active", error.detail());
 	}
 }

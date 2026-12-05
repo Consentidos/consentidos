@@ -1,6 +1,7 @@
 package com.veterinaria.consentidos.features.auth.infrastructure.persistence.adapter;
 
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.PreRegisteredUsersProperties;
 import org.springframework.context.annotation.Profile;
@@ -59,16 +60,16 @@ public class InMemoryAuthUserRepositoryAdapter implements AuthUserRepository {
     public AuthUser bindGoogleSub(String userId, String googleSub) {
         AuthUser current = byUserId.get(userId);
         if (current == null || !current.active()) {
-            throw new SecurityException("Invalid login credentials");
+            throw AuthenticationFailedException.invalidCredentials();
         }
         if (googleSub.equals(current.googleSub())) {
             return current;
         }
         if (current.googleSub() != null) {
-            throw new SecurityException("Invalid login credentials");
+            throw AuthenticationFailedException.invalidCredentials();
         }
         if (byGoogleSub.containsKey(googleSub)) {
-            throw new SecurityException("Invalid login credentials");
+            throw AuthenticationFailedException.invalidCredentials();
         }
 
         AuthUser bound = new AuthUser(

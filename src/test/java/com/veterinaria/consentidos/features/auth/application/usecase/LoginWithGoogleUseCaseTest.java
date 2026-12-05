@@ -8,6 +8,7 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
@@ -96,9 +97,9 @@ class LoginWithGoogleUseCaseTest {
     @Test
     void anInvalidTokenShouldKeepItsReservedAttempt() {
         when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
-        when(googleIdentityVerifier.verifyIdToken("id-token")).thenThrow(new SecurityException("Invalid Google id_token"));
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenThrow(AuthenticationFailedException.invalidCredentials("Invalid Google id_token"));
 
-        assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         verify(loginAttemptRepository, never()).release(any());
         verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
@@ -112,7 +113,7 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.empty());
 
-        assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         InOrder order = inOrder(loginAttemptRepository);
         order.verify(loginAttemptRepository).acquire(ADDRESS, ADDRESS_POLICY);
@@ -140,7 +141,7 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.empty());
 
-        SecurityException ex = assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        AuthenticationFailedException ex = assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         assertEquals("Invalid login credentials", ex.getMessage());
         verify(loginAttemptRepository, never()).release(ACCOUNT);
@@ -205,7 +206,7 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.of(other));
 
-        SecurityException ex = assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        AuthenticationFailedException ex = assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         assertEquals("Invalid login credentials", ex.getMessage());
         verify(authUserRepository, never()).bindGoogleSub(any(), any());

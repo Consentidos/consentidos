@@ -134,7 +134,7 @@ class ErrorHandlerTest {
         assertNotNull(body);
         assertEquals(401, body.get("status"));
         assertEquals("Unauthorized", body.get("error"));
-        assertEquals("Invalid credentials", body.get("message"));
+        assertEquals("Authentication required", body.get("message"));
         assertEquals("/api/auth/login", body.get("path"));
         assertNotNull(body.get("timestamp"));
     }

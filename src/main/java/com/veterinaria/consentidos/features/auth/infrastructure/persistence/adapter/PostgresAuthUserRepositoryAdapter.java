@@ -1,6 +1,7 @@
 package com.veterinaria.consentidos.features.auth.infrastructure.persistence.adapter;
 
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.infrastructure.persistence.entity.AuthUserJpaEntity;
 import com.veterinaria.consentidos.features.auth.infrastructure.persistence.repository.AuthUserJpaRepository;
@@ -53,17 +54,17 @@ public class PostgresAuthUserRepositoryAdapter implements AuthUserRepository {
 		try {
 			id = UUID.fromString(userId);
 		} catch (IllegalArgumentException ex) {
-			throw new SecurityException("Invalid login credentials");
+			throw AuthenticationFailedException.invalidCredentials();
 		}
 
 		AuthUserJpaEntity entity = authUserJpaRepository.findByIdAndActiveTrue(id)
-			.orElseThrow(() -> new SecurityException("Invalid login credentials"));
+			.orElseThrow(AuthenticationFailedException::invalidCredentials);
 
 		if (googleSub.equals(entity.getGoogleSub())) {
 			return entity.toDomain();
 		}
 		if (entity.getGoogleSub() != null) {
-			throw new SecurityException("Invalid login credentials");
+			throw AuthenticationFailedException.invalidCredentials();
 		}
 
 		try {
@@ -76,14 +77,14 @@ public class PostgresAuthUserRepositoryAdapter implements AuthUserRepository {
 			if (googleSub.equals(reloaded.getGoogleSub())) {
 				return reloaded.toDomain();
 			}
-			throw new SecurityException("Invalid login credentials");
+			throw AuthenticationFailedException.invalidCredentials();
 		} catch (DataIntegrityViolationException ex) {
-			throw new SecurityException("Invalid login credentials");
+			throw AuthenticationFailedException.invalidCredentials("Google sub already bound", ex);
 		}
 	}
 
 	private AuthUserJpaEntity requireActive(UUID id) {
 		return authUserJpaRepository.findByIdAndActiveTrue(id)
-			.orElseThrow(() -> new SecurityException("Invalid login credentials"));
+			.orElseThrow(AuthenticationFailedException::invalidCredentials);
 	}
 }

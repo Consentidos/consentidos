@@ -9,6 +9,7 @@ import com.veterinaria.consentidos.features.auth.application.usecase.LogoutUseCa
 import com.veterinaria.consentidos.features.auth.application.usecase.RefreshSessionUseCase;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthSessionCookieProperties;
@@ -159,20 +160,20 @@ class AuthControllerTest {
 				.contentType(MediaType.APPLICATION_JSON))
 			.andExpect(status().isUnauthorized())
 			.andExpect(header().doesNotExist("Set-Cookie"))
-			.andExpect(jsonPath("$.message").value("Refresh token not found"));
+			.andExpect(jsonPath("$.message").value("Authentication required"));
 	}
 
 	@Test
 	void refreshShouldRejectRevokedSessionWithoutChangingCookie() throws Exception {
 		when(refreshSessionUseCase.execute(new RefreshSessionCommand("revoked")))
-			.thenThrow(new SecurityException("Refresh token not found"));
+			.thenThrow(AuthenticationFailedException.authenticationRequired("Refresh token not found"));
 
 		mockMvc.perform(post("/api/auth/refresh")
 				.header(CSRF, "1")
 				.cookie(new jakarta.servlet.http.Cookie(COOKIE, "revoked")))
 			.andExpect(status().isUnauthorized())
 			.andExpect(header().doesNotExist("Set-Cookie"))
-			.andExpect(jsonPath("$.message").value("Refresh token not found"));
+			.andExpect(jsonPath("$.message").value("Authentication required"));
 	}
 
 	@Test

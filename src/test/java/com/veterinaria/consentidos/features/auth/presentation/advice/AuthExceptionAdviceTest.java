@@ -1,0 +1,74 @@
+package com.veterinaria.consentidos.features.auth.presentation.advice;
+
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
+import com.veterinaria.consentidos.features.auth.presentation.support.AuthCsrfSupport.CsrfValidationException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.context.request.WebRequest;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AuthExceptionAdviceTest {
+
+	@Mock
+	private WebRequest webRequest;
+
+	private AuthExceptionAdvice advice;
+
+	@BeforeEach
+	void setUp() {
+		advice = new AuthExceptionAdvice();
+		when(webRequest.getDescription(false)).thenReturn("uri=/api/auth/login");
+	}
+
+	@Test
+	void should_returnOpaqueClientMessage_withoutDetail() {
+		AuthenticationFailedException ex = AuthenticationFailedException.invalidCredentials(
+			"Google account email is not verified"
+		);
+
+		ResponseEntity<Map<String, Object>> response = advice.handleAuthenticationFailed(ex, webRequest);
+
+		assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+		Map<String, Object> body = response.getBody();
+		assertEquals(401, body.get("status"));
+		assertEquals("Unauthorized", body.get("error"));
+		assertEquals(AuthenticationFailedException.INVALID_CREDENTIALS, body.get("message"));
+		assertNotEquals(ex.detail(), body.get("message"));
+		assertEquals("/api/auth/login", body.get("path"));
+	}
+
+	@Test
+	void should_returnAuthenticationRequired_forSessionFailures() {
+		AuthenticationFailedException ex = AuthenticationFailedException.authenticationRequired(
+			"Refresh token not found"
+		);
+
+		ResponseEntity<Map<String, Object>> response = advice.handleAuthenticationFailed(ex, webRequest);
+
+		assertEquals(AuthenticationFailedException.AUTHENTICATION_REQUIRED, response.getBody().get("message"));
+		assertNotEquals("Refresh token not found", response.getBody().get("message"));
+	}
+
+	@Test
+	void should_returnForbidden_forCsrfFailures() {
+		ResponseEntity<Map<String, Object>> response = advice.handleCsrfValidation(
+			new CsrfValidationException("CSRF validation failed"),
+			webRequest
+		);
+
+		assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+		assertEquals("Forbidden", response.getBody().get("error"));
+		assertEquals("CSRF validation failed", response.getBody().get("message"));
+	}
+}

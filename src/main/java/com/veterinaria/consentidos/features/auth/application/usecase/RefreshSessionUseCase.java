@@ -4,6 +4,7 @@ import com.veterinaria.consentidos.features.auth.application.command.RefreshSess
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
@@ -32,10 +33,10 @@ public class RefreshSessionUseCase {
 	/** Rotates the server-side refresh session; browser only gets session cookie meta. */
 	public AuthSessionOutcome execute(RefreshSessionCommand command) {
 		RefreshTokenSession savedSession = refreshTokenSessionRepository.findActiveBySessionId(command.sessionId())
-			.orElseThrow(() -> new SecurityException("Refresh token not found"));
+			.orElseThrow(() -> AuthenticationFailedException.authenticationRequired("Refresh token not found"));
 
 		AuthUser user = authUserRepository.findActiveByUserId(savedSession.userId())
-			.orElseThrow(() -> new SecurityException("User is not active"));
+			.orElseThrow(() -> AuthenticationFailedException.authenticationRequired("User is not active"));
 
 		String newRefreshTokenId = UUID.randomUUID().toString();
 		JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(
@@ -60,7 +61,7 @@ public class RefreshSessionUseCase {
 			"rotated"
 		);
 		if (!rotated) {
-			throw new SecurityException("Refresh token already revoked");
+			throw AuthenticationFailedException.authenticationRequired("Refresh token already revoked");
 		}
 
 		return new AuthSessionOutcome(savedSession.sessionId(), refresh.expiresAt());

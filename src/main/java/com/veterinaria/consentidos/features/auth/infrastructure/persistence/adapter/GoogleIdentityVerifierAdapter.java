@@ -5,6 +5,7 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import com.veterinaria.consentidos.features.auth.domain.entity.GoogleIdentity;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.GoogleAuthProperties;
 import org.springframework.stereotype.Component;
@@ -16,78 +17,77 @@ import java.util.List;
 @Component
 public class GoogleIdentityVerifierAdapter implements GoogleIdentityVerifier {
 
-    private final GoogleIdTokenVerifier verifier;
-    private final GoogleAuthProperties properties;
+	private final GoogleIdTokenVerifier verifier;
+	private final GoogleAuthProperties properties;
 
-    public GoogleIdentityVerifierAdapter(GoogleAuthProperties properties) {
-        this.properties = properties;
-        this.verifier = new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), GsonFactory.getDefaultInstance())
-            .setAudience(properties.getClientIds())
-            .build();
-    }
+	public GoogleIdentityVerifierAdapter(GoogleAuthProperties properties) {
+		this.properties = properties;
+		this.verifier = new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), GsonFactory.getDefaultInstance())
+			.setAudience(properties.getClientIds())
+			.build();
+	}
 
-    @Override
-    public GoogleIdentity verifyIdToken(String idToken) {
-        try {
-            GoogleIdToken token = verifier.verify(idToken);
-            if (token == null) {
-                throw new SecurityException("Invalid Google id_token");
-            }
+	@Override
+	public GoogleIdentity verifyIdToken(String idToken) {
+		try {
+			GoogleIdToken token = verifier.verify(idToken);
+			if (token == null) {
+				throw AuthenticationFailedException.invalidCredentials("Invalid Google id_token");
+			}
 
-            return toIdentity(token.getPayload());
-        } catch (IllegalArgumentException ex) {
-            // The parser rejects text that is not a JWT at all.
-            throw new SecurityException("Invalid Google id_token", ex);
-        } catch (GeneralSecurityException | IOException ex) {
-            throw new SecurityException("Failed to verify Google id_token", ex);
-        }
-    }
+			return toIdentity(token.getPayload());
+		} catch (IllegalArgumentException ex) {
+			// The parser rejects text that is not a JWT at all.
+			throw AuthenticationFailedException.invalidCredentials("Invalid Google id_token", ex);
+		} catch (GeneralSecurityException | IOException ex) {
+			// Step 3 will map infrastructure outages to 503; for now keep opaque 401.
+			throw AuthenticationFailedException.invalidCredentials("Failed to verify Google id_token", ex);
+		}
+	}
 
-    GoogleIdentity toIdentity(GoogleIdToken.Payload payload) {
-        if (!Boolean.TRUE.equals(payload.getEmailVerified())) {
-            throw new SecurityException("Google account email is not verified");
-        }
-        if (!isDomainAllowed(payload.getHostedDomain(), payload.getEmail())) {
-            throw new SecurityException("Google account domain is not allowed");
-        }
+	GoogleIdentity toIdentity(GoogleIdToken.Payload payload) {
+		if (!Boolean.TRUE.equals(payload.getEmailVerified())) {
+			throw AuthenticationFailedException.invalidCredentials("Google account email is not verified");
+		}
+		if (!isDomainAllowed(payload.getHostedDomain(), payload.getEmail())) {
+			throw AuthenticationFailedException.invalidCredentials("Google account domain is not allowed");
+		}
 
-        return new GoogleIdentity(
-            payload.getSubject(),
-            payload.getEmail(),
-            (String) payload.get("name"),
-            (String) payload.get("picture"),
-            payload.getIssuer(),
-            payload.getAudienceAsList() != null && !payload.getAudienceAsList().isEmpty()
-                ? payload.getAudienceAsList().get(0)
-                : String.valueOf(payload.getAudience())
-        );
-    }
+		return new GoogleIdentity(
+			payload.getSubject(),
+			payload.getEmail(),
+			(String) payload.get("name"),
+			(String) payload.get("picture"),
+			payload.getIssuer(),
+			payload.getAudienceAsList() != null && !payload.getAudienceAsList().isEmpty()
+				? payload.getAudienceAsList().get(0)
+				: String.valueOf(payload.getAudience())
+		);
+	}
 
-    private boolean isDomainAllowed(String hostedDomain, String email) {
-        List<String> allowedDomains = properties.getAllowedDomains();
-        if (allowedDomains == null || allowedDomains.isEmpty()) {
-            return true;
-        }
+	private boolean isDomainAllowed(String hostedDomain, String email) {
+		List<String> allowedDomains = properties.getAllowedDomains();
+		if (allowedDomains == null || allowedDomains.isEmpty()) {
+			return true;
+		}
 
-        String normalizedHostedDomain = normalizeDomain(hostedDomain);
-        String normalizedEmailDomain = extractEmailDomain(email);
+		String normalizedHostedDomain = normalizeDomain(hostedDomain);
+		String normalizedEmailDomain = extractEmailDomain(email);
 
-        return allowedDomains.stream()
-            .map(this::normalizeDomain)
-            .anyMatch(allowed -> allowed.equals(normalizedHostedDomain) || allowed.equals(normalizedEmailDomain));
-    }
+		return allowedDomains.stream()
+			.map(this::normalizeDomain)
+			.anyMatch(allowed -> allowed.equals(normalizedHostedDomain) || allowed.equals(normalizedEmailDomain));
+	}
 
-    private String extractEmailDomain(String email) {
-        if (email == null || email.isBlank() || !email.contains("@")) {
-            return "";
-        }
+	private String extractEmailDomain(String email) {
+		if (email == null || email.isBlank() || !email.contains("@")) {
+			return "";
+		}
 
-        return normalizeDomain(email.substring(email.lastIndexOf('@') + 1));
-    }
+		return normalizeDomain(email.substring(email.lastIndexOf('@') + 1));
+	}
 
-    private String normalizeDomain(String domain) {
-        return domain == null ? "" : domain.trim().toLowerCase();
-    }
+	private String normalizeDomain(String domain) {
+		return domain == null ? "" : domain.trim().toLowerCase();
+	}
 }
-
-

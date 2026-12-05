@@ -1,6 +1,7 @@
 package com.veterinaria.consentidos.features.auth.infrastructure.persistence.adapter;
 
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.infrastructure.persistence.entity.AuthUserJpaEntity;
 import com.veterinaria.consentidos.features.auth.infrastructure.persistence.repository.AuthUserJpaRepository;
 import org.junit.jupiter.api.Test;
@@ -69,8 +70,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 
 	@Test
 	void should_rejectBind_when_userIdIsInvalid() {
-		SecurityException error = assertThrows(
-			SecurityException.class, () -> adapter.bindGoogleSub("bad-id", "sub-1")
+		AuthenticationFailedException error = assertThrows(
+			AuthenticationFailedException.class, () -> adapter.bindGoogleSub("bad-id", "sub-1")
 		);
 		assertEquals("Invalid login credentials", error.getMessage());
 	}
@@ -80,7 +81,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 		UUID id = UUID.randomUUID();
 		when(authUserJpaRepository.findByIdAndActiveTrue(id)).thenReturn(Optional.empty());
 
-		assertThrows(SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1"));
+		assertThrows(AuthenticationFailedException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1"));
 	}
 
 	@Test
@@ -102,7 +103,7 @@ class PostgresAuthUserRepositoryAdapterTest {
 		when(authUserJpaRepository.findByIdAndActiveTrue(id))
 			.thenReturn(Optional.of(activeEntity(id, "sub-existing", "user@mail.com")));
 
-		assertThrows(SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-new"));
+		assertThrows(AuthenticationFailedException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-new"));
 		verify(authUserJpaRepository, never())
 			.bindGoogleSubIfUnbound(any(UUID.class), any(String.class), any(Instant.class));
 	}
@@ -132,8 +133,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
 			.thenThrow(new DataIntegrityViolationException("dup"));
 
-		SecurityException error = assertThrows(
-			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		AuthenticationFailedException error = assertThrows(
+			AuthenticationFailedException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
 		);
 		assertEquals("Invalid login credentials", error.getMessage());
 	}
@@ -149,8 +150,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
 			.thenReturn(0);
 
-		SecurityException error = assertThrows(
-			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		AuthenticationFailedException error = assertThrows(
+			AuthenticationFailedException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
 		);
 		assertEquals("Invalid login credentials", error.getMessage());
 	}
@@ -181,8 +182,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
 			.thenReturn(1);
 
-		SecurityException error = assertThrows(
-			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		AuthenticationFailedException error = assertThrows(
+			AuthenticationFailedException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
 		);
 		assertEquals("Invalid login credentials", error.getMessage());
 	}
@@ -196,8 +197,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
 			.thenReturn(0);
 
-		SecurityException error = assertThrows(
-			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		AuthenticationFailedException error = assertThrows(
+			AuthenticationFailedException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
 		);
 		assertEquals("Invalid login credentials", error.getMessage());
 	}

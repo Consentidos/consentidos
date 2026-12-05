@@ -8,6 +8,7 @@ import com.veterinaria.consentidos.features.auth.application.usecase.LogoutUseCa
 import com.veterinaria.consentidos.features.auth.application.usecase.RefreshSessionUseCase;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.presentation.dto.request.LoginRequestDto;
 import com.veterinaria.consentidos.features.auth.presentation.dto.response.AuthSessionProbeResponseDto;
 import com.veterinaria.consentidos.features.auth.presentation.dto.response.AuthSessionResponseDto;
@@ -66,7 +67,7 @@ public class AuthController {
 	public AuthSessionResponseDto refresh(HttpServletRequest servletRequest) {
 		csrfSupport.requireValid(servletRequest);
 		String sessionId = sessionCookieSupport.read(servletRequest)
-			.orElseThrow(() -> new SecurityException("Refresh token not found"));
+			.orElseThrow(() -> AuthenticationFailedException.authenticationRequired("Refresh token not found"));
 		AuthSessionOutcome session = refreshSessionUseCase.execute(new RefreshSessionCommand(sessionId));
 		return toSessionResponse(session);
 	}
@@ -87,7 +88,7 @@ public class AuthController {
 	public AuthSessionProbeResponseDto session(HttpServletRequest servletRequest) {
 		if (!(servletRequest.getAttribute(SessionAuthenticationFilter.SESSION_ATTRIBUTE)
 			instanceof RefreshTokenSession session)) {
-			throw new SecurityException("Authentication required");
+			throw AuthenticationFailedException.authenticationRequired();
 		}
 		return AuthSessionProbeResponseDto.of(session.expiresAt());
 	}

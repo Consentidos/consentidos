@@ -9,6 +9,7 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolic
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
@@ -89,7 +90,7 @@ public class LoginWithGoogleUseCase {
 
     private AuthUser resolveByVerifiedEmail(GoogleIdentity identity) {
         AuthUser user = authUserRepository.findActiveByEmail(identity.email())
-            .orElseThrow(() -> new SecurityException("Invalid login credentials"));
+            .orElseThrow(AuthenticationFailedException::invalidCredentials);
 
         if (user.googleSub() == null) {
             return authUserRepository.bindGoogleSub(user.userId(), identity.sub());
@@ -97,7 +98,7 @@ public class LoginWithGoogleUseCase {
         if (user.googleSub().equals(identity.sub())) {
             return user;
         }
-        throw new SecurityException("Invalid login credentials");
+        throw AuthenticationFailedException.invalidCredentials();
     }
 
     private void reserve(LoginAttemptKey key, LoginAttemptPolicy policy) {

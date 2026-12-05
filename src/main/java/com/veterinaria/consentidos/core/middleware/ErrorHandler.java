@@ -99,7 +99,9 @@ public class ErrorHandler {
     }
 
     /**
-     * Handles authentication and authorization related exceptions
+     * Safety net for residual {@link SecurityException}s. Auth failures should use
+     * {@code AuthenticationFailedException} (opaque client message). Do not echo
+     * {@code ex.getMessage()} to browsers.
      */
     @ExceptionHandler(SecurityException.class)
     public ResponseEntity<Map<String, Object>> handleSecurityException(
@@ -108,7 +110,7 @@ public class ErrorHandler {
         Map<String, Object> response = createErrorResponse(
             HttpStatus.UNAUTHORIZED,
             "Unauthorized",
-            ex.getMessage(),
+            "Authentication required",
             request
         );
 

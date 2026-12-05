@@ -10,10 +10,8 @@ import org.testcontainers.utility.DockerImageName;
 import java.util.Map;
 
 /**
- * Starts a Redis container for {@code @SpringBootTest} contexts that load Redis-backed auth beans.
- * Register explicitly via {@code @ContextConfiguration(initializers = ...)} on those tests —
- * do not publish globally (e.g. {@code spring.factories}), or slice tests that mock Redis ports
- * would require Docker.
+ * Starts a Redis container for SpringBootTest contexts so auth session beans can connect
+ * without an in-memory fallback.
  *
  * <p>The container is a JVM-wide singleton (Testcontainers singleton pattern): it must outlive
  * individual tests, so it is not closed with try-with-resources.

@@ -1,14 +1,12 @@
 package com.veterinaria.consentidos.core.config;
 
 import com.veterinaria.consentidos.features.auth.presentation.filter.SessionAuthenticationFilter;
-import com.veterinaria.consentidos.support.RedisTestcontainersInitializer;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
-import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.filter.CorsFilter;
@@ -27,7 +25,6 @@ class ApiCorsConfigurationTest {
 
     @Nested
     @SpringBootTest(properties = "cors.allowed-origins=" + ALLOWED)
-    @ContextConfiguration(initializers = RedisTestcontainersInitializer.class)
     @AutoConfigureMockMvc
     @TestPropertySource(locations = "file:src/main/resources/application.properties")
     class WithAnAllowedOrigin {
@@ -105,7 +102,6 @@ class ApiCorsConfigurationTest {
         "cors.allowed-origins=" + ALLOWED,
         "auth.csrf.header-name=X-Custom-CSRF"
     })
-    @ContextConfiguration(initializers = RedisTestcontainersInitializer.class)
     @AutoConfigureMockMvc
     @TestPropertySource(locations = "file:src/main/resources/application.properties")
     class WithCustomCsrfHeaderName {
@@ -136,7 +132,6 @@ class ApiCorsConfigurationTest {
 
     @Nested
     @SpringBootTest(properties = "cors.allowed-origins=")
-    @ContextConfiguration(initializers = RedisTestcontainersInitializer.class)
     @AutoConfigureMockMvc
     @TestPropertySource(locations = "file:src/main/resources/application.properties")
     class WithoutOrigins {

@@ -1,6 +1,7 @@
 package com.veterinaria.consentidos.features.auth.infrastructure.persistence.adapter;
 
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.PreRegisteredUsersProperties;
 import org.junit.jupiter.api.Test;
 
@@ -32,7 +33,7 @@ class InMemoryAuthUserRepositoryAdapterTest {
         assertEquals("sub-1", bound.googleSub());
         assertEquals(bound, adapter.findActiveByGoogleSub("sub-1").orElseThrow());
         assertEquals(bound, adapter.bindGoogleSub(unbound.userId(), "sub-1"));
-        assertThrows(SecurityException.class, () -> adapter.bindGoogleSub(unbound.userId(), "other-sub"));
+        assertThrows(AuthenticationFailedException.class, () -> adapter.bindGoogleSub(unbound.userId(), "other-sub"));
     }
 
     @Test
@@ -78,9 +79,9 @@ class InMemoryAuthUserRepositoryAdapterTest {
         InMemoryAuthUserRepositoryAdapter adapter = new InMemoryAuthUserRepositoryAdapter(properties);
 
         assertTrue(adapter.findActiveByEmail("inactive@mail.com").isEmpty());
-        assertThrows(SecurityException.class, () -> adapter.bindGoogleSub("missing", "sub-1"));
+        assertThrows(AuthenticationFailedException.class, () -> adapter.bindGoogleSub("missing", "sub-1"));
 
         AuthUser unbound = adapter.findActiveByEmail("active@mail.com").orElseThrow();
-        assertThrows(SecurityException.class, () -> adapter.bindGoogleSub(unbound.userId(), "taken-sub"));
+        assertThrows(AuthenticationFailedException.class, () -> adapter.bindGoogleSub(unbound.userId(), "taken-sub"));
     }
 }
