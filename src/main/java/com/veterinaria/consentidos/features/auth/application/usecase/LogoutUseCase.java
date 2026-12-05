@@ -1,30 +1,26 @@
 package com.veterinaria.consentidos.features.auth.application.usecase;
 
 import com.veterinaria.consentidos.features.auth.application.command.LogoutCommand;
-import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
 import org.springframework.stereotype.Service;
 
 @Service
 public class LogoutUseCase {
 
-    private final JwtTokenService jwtTokenService;
-    private final RefreshTokenSessionRepository refreshTokenSessionRepository;
+	private final RefreshTokenSessionRepository refreshTokenSessionRepository;
 
-    public LogoutUseCase(
-        JwtTokenService jwtTokenService,
-        RefreshTokenSessionRepository refreshTokenSessionRepository
-    ) {
-        this.jwtTokenService = jwtTokenService;
-        this.refreshTokenSessionRepository = refreshTokenSessionRepository;
-    }
+	public LogoutUseCase(RefreshTokenSessionRepository refreshTokenSessionRepository) {
+		this.refreshTokenSessionRepository = refreshTokenSessionRepository;
+	}
 
-    public void execute(LogoutCommand command) {
-        JwtTokenService.ParsedRefreshToken parsed = jwtTokenService.parseRefreshToken(command.refreshToken());
-        refreshTokenSessionRepository.findByTokenId(parsed.tokenId())
-            .filter(session -> session.revokedAt() == null)
-            .orElseThrow(() -> new SecurityException("Invalid refresh token"));
-
-        refreshTokenSessionRepository.revoke(parsed.tokenId(), "logout");
-    }
+	/**
+	 * Idempotent: missing or already-inactive session is a no-op success for the HTTP layer.
+	 * Revokes by logical sessionId so a concurrent refresh rotation cannot leave a replacement active.
+	 */
+	public void execute(LogoutCommand command) {
+		if (command.sessionId() == null || command.sessionId().isBlank()) {
+			return;
+		}
+		refreshTokenSessionRepository.revokeBySessionId(command.sessionId(), "logout");
+	}
 }

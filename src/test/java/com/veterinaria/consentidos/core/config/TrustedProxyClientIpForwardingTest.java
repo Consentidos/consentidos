@@ -1,11 +1,13 @@
 package com.veterinaria.consentidos.core.config;
 
+import com.veterinaria.consentidos.support.RedisTestcontainersInitializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ContextConfiguration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -17,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
         "server.tomcat.remoteip.internal-proxies=127[.]0[.]0[.]1"
     }
 )
+@ContextConfiguration(initializers = RedisTestcontainersInitializer.class)
 @Import(EchoClientIpController.class)
 class TrustedProxyClientIpForwardingTest {
 

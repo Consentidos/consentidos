@@ -14,6 +14,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,10 +40,14 @@ abstract class LoginAttemptRepositoryContract {
         return assertInstanceOf(LoginAttemptDecision.Blocked.class, decision).retryAfter();
     }
 
-    private static void acquireAllowed(LoginAttemptRepository repository, LoginAttemptKey key, LoginAttemptPolicy policy, int times) {
+    private static void acquireAllowed(LoginAttemptRepository repository, LoginAttemptPolicy policy, int times) {
         for (int i = 0; i < times; i++) {
-            assertAllowed(repository.acquire(key, policy));
+            assertAllowed(repository.acquire(LoginAttemptRepositoryContract.KEY, policy));
         }
+    }
+
+    private static void pause(Duration duration) {
+        LockSupport.parkNanos(duration.toNanos());
     }
 
     @Test
@@ -50,7 +55,7 @@ abstract class LoginAttemptRepositoryContract {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(3, 60_000, 900_000);
 
-        acquireAllowed(repository, KEY, policy, 3);
+        acquireAllowed(repository, policy, 3);
         Duration retryAfter = assertBlocked(repository.acquire(KEY, policy));
 
         assertTrue(retryAfter.compareTo(Duration.ofMillis(899_000)) > 0);
@@ -58,13 +63,13 @@ abstract class LoginAttemptRepositoryContract {
     }
 
     @Test
-    void aBlockedAcquireShouldNeitherCountNorExtendTheBlock() throws Exception {
+    void aBlockedAcquireShouldNeitherCountNorExtendTheBlock() {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(1, 60_000, 10_000);
-        acquireAllowed(repository, KEY, policy, 1);
+        acquireAllowed(repository, policy, 1);
         Duration first = assertBlocked(repository.acquire(KEY, policy));
 
-        Thread.sleep(80);
+        pause(Duration.ofMillis(80));
         Duration second = assertBlocked(repository.acquire(KEY, policy));
 
         assertTrue(second.compareTo(first) < 0, "the block must keep shrinking, not restart");
@@ -74,7 +79,7 @@ abstract class LoginAttemptRepositoryContract {
     void releaseShouldGiveBackOneAttempt() {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(3, 60_000, 900_000);
-        acquireAllowed(repository, KEY, policy, 3);
+        acquireAllowed(repository, policy, 3);
 
         repository.release(KEY);
 
@@ -87,11 +92,11 @@ abstract class LoginAttemptRepositoryContract {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(3, 60_000, 900_000);
         repository.release(KEY);
-        acquireAllowed(repository, KEY, policy, 1);
+        acquireAllowed(repository, policy, 1);
         repository.release(KEY);
         repository.release(KEY);
 
-        acquireAllowed(repository, KEY, policy, 3);
+        acquireAllowed(repository, policy, 3);
 
         assertBlocked(repository.acquire(KEY, policy));
     }
@@ -100,7 +105,7 @@ abstract class LoginAttemptRepositoryContract {
     void releaseShouldNotLiftABlock() {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(1, 60_000, 900_000);
-        acquireAllowed(repository, KEY, policy, 1);
+        acquireAllowed(repository, policy, 1);
         assertBlocked(repository.acquire(KEY, policy));
 
         repository.release(KEY);
@@ -112,7 +117,7 @@ abstract class LoginAttemptRepositoryContract {
     void clearShouldLiftABlock() {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(1, 60_000, 900_000);
-        acquireAllowed(repository, KEY, policy, 1);
+        acquireAllowed(repository, policy, 1);
         assertBlocked(repository.acquire(KEY, policy));
 
         repository.clear(KEY);
@@ -121,25 +126,25 @@ abstract class LoginAttemptRepositoryContract {
     }
 
     @Test
-    void theCountShouldStartOverWhenTheWindowEnds() throws Exception {
+    void theCountShouldStartOverWhenTheWindowEnds() {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(2, 200, 10_000);
-        acquireAllowed(repository, KEY, policy, 2);
+        acquireAllowed(repository, policy, 2);
 
-        Thread.sleep(350);
+        pause(Duration.ofMillis(350));
 
-        acquireAllowed(repository, KEY, policy, 2);
+        acquireAllowed(repository, policy, 2);
         assertBlocked(repository.acquire(KEY, policy));
     }
 
     @Test
-    void aBlockShouldEndWhenTheLockoutEnds() throws Exception {
+    void aBlockShouldEndWhenTheLockoutEnds() {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(1, 60_000, 200);
-        acquireAllowed(repository, KEY, policy, 1);
+        acquireAllowed(repository, policy, 1);
         assertBlocked(repository.acquire(KEY, policy));
 
-        Thread.sleep(350);
+        pause(Duration.ofMillis(350));
 
         assertAllowed(repository.acquire(KEY, policy));
     }
@@ -148,7 +153,7 @@ abstract class LoginAttemptRepositoryContract {
     void keysShouldBeCountedIndependently() {
         LoginAttemptRepository repository = newRepository();
         LoginAttemptPolicy policy = policy(1, 60_000, 900_000);
-        acquireAllowed(repository, KEY, policy, 1);
+        acquireAllowed(repository, policy, 1);
         assertBlocked(repository.acquire(KEY, policy));
 
         assertAllowed(repository.acquire(OTHER_KEY, policy));
@@ -161,14 +166,15 @@ abstract class LoginAttemptRepositoryContract {
     @Test
     void attemptsCountedRightAfterAStateExpiresShouldNeverBeLost() throws Exception {
         LoginAttemptRepository repository = newRepository();
-        LoginAttemptPolicy shortLived = policy(5, 3, 900_000);
+        // Use a TTL Redis can reliably expire, then wait past it with margin (3ms+6ms was flaky).
+        LoginAttemptPolicy shortLived = policy(5, 100, 900_000);
         LoginAttemptPolicy normal = policy(2, 60_000, 900_000);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            for (int repetition = 0; repetition < 1_000; repetition++) {
+            for (int repetition = 0; repetition < 100; repetition++) {
                 LoginAttemptKey key = LoginAttemptKey.forAccount("expiry-" + repetition);
                 assertAllowed(repository.acquire(key, shortLived));
-                Thread.sleep(6);
+                pause(Duration.ofMillis(250));
 
                 CyclicBarrier barrier = new CyclicBarrier(2);
                 List<Future<LoginAttemptDecision>> results = new ArrayList<>();

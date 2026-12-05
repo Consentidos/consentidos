@@ -143,7 +143,10 @@ Coverage reports are generated using JaCoCo and provide detailed information abo
 | Person document | `person_documents` | An identity document of a person. A person has at most one active document; registering a new one deactivates the previous ones. |
 | Document identifier | `DocumentIdentifier` (`document_identifiers`) | Catalog entry with a unique type and its issuing country. |
 | Auth user | `AuthUser` (`auth_users`) | The account of a person (one per person) linked to a unique Google identity. |
-| Refresh token session | `RefreshTokenSession` | A refresh token issued to an auth user. Only the latest one is active; rotating it revokes the previous one, and only one concurrent rotation can win. |
+| Session cookie | `__Host-consentidos_session` / `consentidos_session` | Opaque `HttpOnly` browser credential after Google login. JWTs are never returned to the browser. Redis holds sessions (all profiles). |
+| CSRF header | `X-Token-CSRF: 1` | Custom Request Header pattern on cookie-authenticated mutating `/api/**` (and auth refresh/logout). Not Synchronizer / not Double Submit. |
+| Refresh token session | `RefreshTokenSession` (Redis) | Server-side refresh id for an auth user. Rotation is server-only via cookie; only the latest session is active. |
+| Protected request authentication | `GetAuthSessionUseCase` | Each protected request requires both an active Redis session and an active auth user. Inactive or deleted users receive 401; reactivation can restore an unexpired session because it is not revoked. |
 | Active session link | `activeTokenByUserId` / `refresh:active-user:{userId}` | The pointer from a user to the refresh token that is currently valid. It is removed only if it still points to the session being revoked, and it never reports a revoked or expired session. |
 | Client address | `request.getRemoteAddr()` | The caller's IP used for the login lockout. `X-Forwarded-For` counts only when `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` lists the proxies in front of the backend. |
 | Profile | `SPRING_PROFILES_ACTIVE` | Required execution mode: `local` (H2 and in-memory adapters) or `dev`/deployed (PostgreSQL and Redis). There is no default. |

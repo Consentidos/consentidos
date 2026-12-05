@@ -25,6 +25,14 @@ configurations {
 	compileOnly {
 		extendsFrom annotationProcessor
 	}
+	configureEach {
+		resolutionStrategy {
+			// Guava is not version-managed by the Boot BOM the same way; force the patched JRE build.
+			force 'com.google.guava:guava:33.8.0-jre'
+			// Mend: reactor-core ≤3.7.19 / 3.8.0–3.8.6 affected (CVE-2026-47863 / 47857); 3.8.7+ OK.
+			force 'io.projectreactor:reactor-core:3.8.9'
+		}
+	}
 }
 
 repositories {
@@ -33,21 +41,25 @@ repositories {
 
 // 1.19.x (Spring Boot 3.3 default) speaks Docker API 1.32, which Docker Engine 29+ rejects.
 ext['testcontainers.version'] = '1.21.4'
+// Override Boot-managed Netty (4.1.111) — transitive CVEs flagged by Mend on lettuce.
+ext['netty.version'] = '4.1.141.Final'
+// Override Boot BOM pins that Mend flags (google-api-client / lettuce transitives).
+ext['commons-codec.version'] = '1.23.0'
+// Align reactor line with Mend-unaffected 3.8.7+ (lettuce brings reactor-core transitively).
+ext['reactor-bom.version'] = '2025.0.9'
 
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-web'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
-	implementation 'com.google.api-client:google-api-client:2.7.0'
-	implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
-	runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
-	runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
+	implementation 'com.google.api-client:google-api-client:2.9.3'
 	implementation 'org.postgresql:postgresql'
-	implementation 'io.lettuce:lettuce-core:6.3.2.RELEASE'
+	implementation 'io.lettuce:lettuce-core:6.5.5.RELEASE'
 	implementation 'com.h2database:h2'
 	compileOnly 'org.projectlombok:lombok'
 	annotationProcessor 'org.projectlombok:lombok'
+	annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:junit-jupiter'
@@ -82,14 +94,14 @@ jacocoTestCoverageVerification {
 }
 
 // Tarea personalizada para verificación completa de coverage (solo para CI/push)
-task fullCoverageCheck {
+tasks.register('fullCoverageCheck') {
 	group = 'verification'
 	description = 'Ejecuta tests con reporte de coverage y verificación de thresholds'
 	dependsOn test, jacocoTestReport, jacocoTestCoverageVerification
 }
 
 // Tarea para build con coverage pero sin verificación estricta (desarrollo)
-task buildWithCoverage {
+tasks.register('buildWithCoverage') {
 	group = 'build'
 	description = 'Build con reporte de coverage pero sin verificación de thresholds'
 	dependsOn build, jacocoTestReport
@@ -123,6 +135,6 @@ checkstyle {
 */
 
 // Manual Git Hooks disponibles:
-// Windows: pre-commit.bat, pre-push.bat  
+// Windows: pre-commit.bat, pre-push.bat
 // Unix/Linux: pre-commit.sh, pre-push.sh
 // Para usar: ejecutar manualmente antes de commit/push según sea necesario

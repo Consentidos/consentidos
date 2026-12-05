@@ -1,12 +1,14 @@
 package com.veterinaria.consentidos.features.auth.application.usecase;
 
 import com.veterinaria.consentidos.features.auth.application.command.RefreshSessionCommand;
+import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthUser;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
-import com.veterinaria.consentidos.features.auth.domain.entity.TokenPair;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.JwtTokenService;
 import com.veterinaria.consentidos.features.auth.domain.repository.RefreshTokenSessionRepository;
+import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthTokenProperties;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -15,69 +17,65 @@ import java.util.UUID;
 @Service
 public class RefreshSessionUseCase {
 
-    private final JwtTokenService jwtTokenService;
-    private final RefreshTokenSessionRepository refreshTokenSessionRepository;
-    private final AuthUserRepository authUserRepository;
+	private final JwtTokenService jwtTokenService;
+	private final RefreshTokenSessionRepository refreshTokenSessionRepository;
+	private final AuthUserRepository authUserRepository;
+	private final AuthTokenProperties tokenProperties;
 
-    public RefreshSessionUseCase(
-        JwtTokenService jwtTokenService,
-        RefreshTokenSessionRepository refreshTokenSessionRepository,
-        AuthUserRepository authUserRepository
-    ) {
-        this.jwtTokenService = jwtTokenService;
-        this.refreshTokenSessionRepository = refreshTokenSessionRepository;
-        this.authUserRepository = authUserRepository;
-    }
+	public RefreshSessionUseCase(
+		JwtTokenService jwtTokenService,
+		RefreshTokenSessionRepository refreshTokenSessionRepository,
+		AuthUserRepository authUserRepository,
+		AuthTokenProperties tokenProperties
+	) {
+		this.jwtTokenService = jwtTokenService;
+		this.refreshTokenSessionRepository = refreshTokenSessionRepository;
+		this.authUserRepository = authUserRepository;
+		this.tokenProperties = tokenProperties;
+	}
 
-    public TokenPair execute(RefreshSessionCommand command) {
-        JwtTokenService.ParsedRefreshToken parsed = jwtTokenService.parseRefreshToken(command.refreshToken());
-        RefreshTokenSession savedSession = refreshTokenSessionRepository.findByTokenId(parsed.tokenId())
-            .orElseThrow(() -> new SecurityException("Refresh token not found"));
+	/** Rotates the server-side refresh session; browser only gets session cookie meta. */
+	public AuthSessionOutcome execute(RefreshSessionCommand command) {
+		RefreshTokenSession savedSession = refreshTokenSessionRepository.findActiveBySessionId(command.sessionId())
+			.orElseThrow(() -> AuthenticationFailedException.authenticationRequired("Refresh token not found"));
 
-        if (savedSession.isRevoked()) {
-            throw new SecurityException("Refresh token already revoked");
-        }
+		AuthUser user = authUserRepository.findActiveByUserId(savedSession.userId())
+			.orElseThrow(() -> AuthenticationFailedException.authenticationRequired("User is not active"));
 
-        if (savedSession.expiresAt().isBefore(Instant.now())) {
-            refreshTokenSessionRepository.revoke(savedSession.tokenId(), "expired");
-            throw new SecurityException("Refresh token expired");
-        }
+		Instant now = Instant.now();
+		Instant absoluteDeadline = savedSession.issuedAt()
+			.plusSeconds(tokenProperties.getSessionAbsoluteTtlSeconds());
+		if (!now.isBefore(absoluteDeadline)) {
+			throw AuthenticationFailedException.authenticationRequired("Session absolute lifetime exceeded");
+		}
 
-        AuthUser user = authUserRepository.findActiveByUserId(parsed.userId())
-            .orElseThrow(() -> new SecurityException("User is not active"));
+		String newRefreshTokenId = UUID.randomUUID().toString();
+		JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(
+			user,
+			savedSession.sessionId(),
+			newRefreshTokenId
+		);
 
-        String newRefreshTokenId = UUID.randomUUID().toString();
-        JwtTokenService.SignedToken access = jwtTokenService.createAccessToken(user, parsed.sessionId());
-        JwtTokenService.SignedToken refresh = jwtTokenService.createRefreshToken(user, parsed.sessionId(), newRefreshTokenId);
+		Instant cappedExpiresAt = refresh.expiresAt().isBefore(absoluteDeadline)
+			? refresh.expiresAt()
+			: absoluteDeadline;
 
-        RefreshTokenSession nextSession = new RefreshTokenSession(
-            newRefreshTokenId,
-            user.userId(),
-            parsed.sessionId(),
-            refresh.expiresAt(),
-            Instant.now(),
-            null,
-            null
-        );
+		RefreshTokenSession nextSession = new RefreshTokenSession(
+			newRefreshTokenId,
+			user.userId(),
+			savedSession.sessionId(),
+			cappedExpiresAt,
+			savedSession.issuedAt(),
+			null,
+			null
+		);
 
-        boolean rotated = refreshTokenSessionRepository.rotateIfActive(
-            user.userId(),
-            savedSession.tokenId(),
-            nextSession,
-            "rotated"
-        );
-        if (!rotated) {
-            throw new SecurityException("Refresh token already revoked");
-        }
+		Instant committedExpiresAt = refreshTokenSessionRepository.rotateBySessionId(
+			command.sessionId(),
+			nextSession,
+			"rotated"
+		).orElseThrow(() -> AuthenticationFailedException.authenticationRequired("Refresh token already revoked"));
 
-        return new TokenPair(
-            access.token(),
-            refresh.token(),
-            access.expiresAt(),
-            refresh.expiresAt(),
-            "Bearer",
-            parsed.sessionId()
-        );
-    }
+		return new AuthSessionOutcome(savedSession.sessionId(), committedExpiresAt);
+	}
 }
-

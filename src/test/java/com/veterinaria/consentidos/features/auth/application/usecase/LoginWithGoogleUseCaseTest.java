@@ -7,7 +7,9 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptDecis
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptKey;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicies;
 import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolicy;
-import com.veterinaria.consentidos.features.auth.domain.entity.TokenPair;
+import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthDependencyUnavailableException;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.AuthUserRepository;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
@@ -29,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -96,12 +100,153 @@ class LoginWithGoogleUseCaseTest {
     @Test
     void anInvalidTokenShouldKeepItsReservedAttempt() {
         when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
-        when(googleIdentityVerifier.verifyIdToken("id-token")).thenThrow(new SecurityException("Invalid Google id_token"));
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenThrow(AuthenticationFailedException.invalidCredentials("Invalid Google id_token"));
 
-        assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         verify(loginAttemptRepository, never()).release(any());
         verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
+    }
+
+    @Test
+    void aGoogleOutageShouldReleaseTheAddressAttempt() {
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token"))
+            .thenThrow(AuthDependencyUnavailableException.unavailable("Failed to verify Google id_token"));
+
+        assertThrows(AuthDependencyUnavailableException.class, () -> useCase.execute(COMMAND));
+
+        verify(loginAttemptRepository).release(ADDRESS);
+        verify(loginAttemptRepository, never()).acquire(eq(ACCOUNT), any());
+        verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
+    }
+
+    @Test
+    void aGoogleOutageShouldKeepDependencyErrorWhenAddressReleaseAlsoFails() {
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token"))
+            .thenThrow(AuthDependencyUnavailableException.unavailable("Failed to verify Google id_token"));
+        doThrow(new RedisStoreException("release down")).when(loginAttemptRepository).release(ADDRESS);
+
+        AuthDependencyUnavailableException ex = assertThrows(
+            AuthDependencyUnavailableException.class, () -> useCase.execute(COMMAND)
+        );
+
+        assertEquals(AuthDependencyUnavailableException.CLIENT_MESSAGE, ex.getMessage());
+        verify(loginAttemptRepository).release(ADDRESS);
+        verify(loginAttemptRepository, never()).acquire(eq(ACCOUNT), any());
+    }
+
+    @Test
+    void aSessionStoreOutageShouldReleaseTheAccountAttempt() {
+        AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
+        when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("refresh", Instant.now().plusSeconds(3600), "r-1"));
+        doThrow(new RedisStoreException("down")).when(refreshTokenSessionRepository).save(any());
+
+        AuthDependencyUnavailableException ex = assertThrows(
+            AuthDependencyUnavailableException.class, () -> useCase.execute(COMMAND)
+        );
+
+        assertEquals(AuthDependencyUnavailableException.CLIENT_MESSAGE, ex.getMessage());
+        verify(loginAttemptRepository).release(ACCOUNT);
+        verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
+    }
+
+    @Test
+    void aSessionStoreOutageShouldKeepDependencyErrorWhenAccountReleaseAlsoFails() {
+        AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
+        when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("refresh", Instant.now().plusSeconds(3600), "r-1"));
+        doThrow(new RedisStoreException("down")).when(refreshTokenSessionRepository).save(any());
+        doNothing().when(loginAttemptRepository).release(ADDRESS);
+        doThrow(new RedisStoreException("release down")).when(loginAttemptRepository).release(ACCOUNT);
+
+        AuthDependencyUnavailableException ex = assertThrows(
+            AuthDependencyUnavailableException.class, () -> useCase.execute(COMMAND)
+        );
+
+        assertEquals(AuthDependencyUnavailableException.CLIENT_MESSAGE, ex.getMessage());
+        verify(loginAttemptRepository).release(ADDRESS);
+        verify(loginAttemptRepository).release(ACCOUNT);
+        verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
+    }
+
+    @Test
+    void aClearFailureAfterSuccessfulSaveShouldStillReturnTheSession() {
+        Instant now = Instant.now();
+        AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
+        when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("refresh", now.plusSeconds(3600), "r-1"));
+        doThrow(new RedisStoreException("clear failed")).when(loginAttemptRepository).clear(ACCOUNT);
+
+        AuthSessionOutcome pair = useCase.execute(COMMAND);
+
+        assertEquals(now.plusSeconds(3600), pair.sessionExpiresAt());
+        verify(refreshTokenSessionRepository).save(any());
+        verify(loginAttemptRepository, never()).release(ACCOUNT);
+    }
+
+    @Test
+    void aNonInfrastructureSaveFailureShouldPropagateUnchanged() {
+        AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
+        when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("refresh", Instant.now().plusSeconds(3600), "r-1"));
+        doThrow(new IllegalStateException("bug")).when(refreshTokenSessionRepository).save(any());
+
+        assertThrows(IllegalStateException.class, () -> useCase.execute(COMMAND));
+
+        verify(loginAttemptRepository, never()).release(ACCOUNT);
+        verify(loginAttemptRepository, never()).clear(any(LoginAttemptKey.class));
+    }
+
+    @Test
+    void aNonInfrastructureClearFailureShouldPropagateUnchanged() {
+        AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
+        when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("refresh", Instant.now().plusSeconds(3600), "r-1"));
+        doThrow(new IllegalStateException("clear bug")).when(loginAttemptRepository).clear(ACCOUNT);
+
+        assertThrows(IllegalStateException.class, () -> useCase.execute(COMMAND));
+
+        verify(refreshTokenSessionRepository).save(any());
+        verify(loginAttemptRepository, never()).release(ACCOUNT);
+    }
+
+    @Test
+    void aWrappedRedisCauseOnSaveShouldMapToDependencyUnavailable() {
+        AuthUser user = new AuthUser("user-1", "sub-1", "user@mail.com", "User", true);
+        when(loginAttemptRepository.acquire(ADDRESS, ADDRESS_POLICY)).thenReturn(ALLOWED);
+        when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
+        when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
+        when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
+        when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
+            .thenReturn(new JwtTokenService.SignedToken("refresh", Instant.now().plusSeconds(3600), "r-1"));
+        doThrow(new RuntimeException("wrap", new RedisStoreException("down")))
+            .when(refreshTokenSessionRepository).save(any());
+
+        assertThrows(AuthDependencyUnavailableException.class, () -> useCase.execute(COMMAND));
+        verify(loginAttemptRepository).release(ACCOUNT);
     }
 
     @Test
@@ -112,7 +257,7 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.empty());
 
-        assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         InOrder order = inOrder(loginAttemptRepository);
         order.verify(loginAttemptRepository).acquire(ADDRESS, ADDRESS_POLICY);
@@ -140,7 +285,7 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.empty());
 
-        SecurityException ex = assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        AuthenticationFailedException ex = assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         assertEquals("Invalid login credentials", ex.getMessage());
         verify(loginAttemptRepository, never()).release(ACCOUNT);
@@ -156,18 +301,14 @@ class LoginWithGoogleUseCaseTest {
         when(googleIdentityVerifier.verifyIdToken("id-token")).thenReturn(identity());
         when(loginAttemptRepository.acquire(ACCOUNT, ACCOUNT_POLICY)).thenReturn(ALLOWED);
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.of(user));
-        when(jwtTokenService.createAccessToken(eq(user), any(String.class)))
-            .thenReturn(new JwtTokenService.SignedToken("access", now.plusSeconds(900), "a-1"));
         when(jwtTokenService.createRefreshToken(eq(user), any(String.class), any(String.class)))
             .thenReturn(new JwtTokenService.SignedToken("refresh", now.plusSeconds(3600), "r-1"));
 
-        TokenPair pair = useCase.execute(COMMAND);
+        AuthSessionOutcome pair = useCase.execute(COMMAND);
 
-        assertEquals("access", pair.accessToken());
-        assertEquals("refresh", pair.refreshToken());
-        assertEquals("Bearer", pair.tokenType());
-        verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
+        assertEquals(now.plusSeconds(3600), pair.sessionExpiresAt());
         verify(refreshTokenSessionRepository).save(any());
+        verify(refreshTokenSessionRepository, never()).revokeByUserId(any(), any());
         verify(authUserRepository, never()).findActiveByEmail(any());
         verify(authUserRepository, never()).bindGoogleSub(any(), any());
         InOrder order = inOrder(loginAttemptRepository);
@@ -189,16 +330,14 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.of(unbound));
         when(authUserRepository.bindGoogleSub("user-1", "sub-1")).thenReturn(bound);
-        when(jwtTokenService.createAccessToken(eq(bound), any(String.class)))
-            .thenReturn(new JwtTokenService.SignedToken("access", now.plusSeconds(900), "a-1"));
         when(jwtTokenService.createRefreshToken(eq(bound), any(String.class), any(String.class)))
             .thenReturn(new JwtTokenService.SignedToken("refresh", now.plusSeconds(3600), "r-1"));
 
-        TokenPair pair = useCase.execute(COMMAND);
+        AuthSessionOutcome pair = useCase.execute(COMMAND);
 
-        assertEquals("access", pair.accessToken());
+        assertEquals(now.plusSeconds(3600), pair.sessionExpiresAt());
         verify(authUserRepository).bindGoogleSub("user-1", "sub-1");
-        verify(refreshTokenSessionRepository).revokeByUserId("user-1", "single_session_replaced");
+        verify(refreshTokenSessionRepository).save(any());
         verify(loginAttemptRepository).clear(ACCOUNT);
     }
 
@@ -211,7 +350,7 @@ class LoginWithGoogleUseCaseTest {
         when(authUserRepository.findActiveByGoogleSub("sub-1")).thenReturn(Optional.empty());
         when(authUserRepository.findActiveByEmail("user@mail.com")).thenReturn(Optional.of(other));
 
-        SecurityException ex = assertThrows(SecurityException.class, () -> useCase.execute(COMMAND));
+        AuthenticationFailedException ex = assertThrows(AuthenticationFailedException.class, () -> useCase.execute(COMMAND));
 
         assertEquals("Invalid login credentials", ex.getMessage());
         verify(authUserRepository, never()).bindGoogleSub(any(), any());
@@ -229,5 +368,12 @@ class LoginWithGoogleUseCaseTest {
             () -> useCase.execute(new LoginWithGoogleCommand("second-token", "1.1.1.1")));
 
         verify(loginAttemptRepository, times(2)).acquire(ADDRESS, ADDRESS_POLICY);
+    }
+
+    /** Name contains "Redis" so production infrastructure detection treats it as a store outage. */
+    private static final class RedisStoreException extends RuntimeException {
+        private RedisStoreException(String message) {
+            super(message);
+        }
     }
 }

@@ -7,19 +7,21 @@ import com.veterinaria.consentidos.features.auth.domain.entity.LoginAttemptPolic
 import java.time.Duration;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthConfigurationPropertiesTest {
 
     @Test
     void authTokenPropertiesShouldFallbackToDefaultsWhenBlankOrInvalid() {
-        AuthTokenProperties properties = new AuthTokenProperties("", "", 0, -1, null, null);
+        AuthTokenProperties properties = new AuthTokenProperties("", "", 0, -1, 0, null, null);
 
         assertEquals("consentidos-auth", properties.getIssuer());
         assertEquals("consentidos-web", properties.getAudience());
         assertEquals(900L, properties.getAccessTtlSeconds());
         assertEquals(604800L, properties.getRefreshTtlSeconds());
+        assertEquals(604800L, properties.getSessionAbsoluteTtlSeconds());
         assertEquals("", properties.getPrivateKeyPem());
         assertEquals("", properties.getPublicKeyPem());
     }
@@ -33,7 +35,14 @@ class AuthConfigurationPropertiesTest {
 
         assertEquals(List.of("client-a", "client-b"), properties.getClientIds());
         assertEquals(List.of("gmail.com", "corp.local"), properties.getAllowedDomains());
-        assertThrows(UnsupportedOperationException.class, () -> properties.getClientIds().add("new-client"));
+        assertTrue(
+            properties.getClientIds().getClass().getName().contains("ImmutableCollections"),
+            "clientIds must be an unmodifiable list"
+        );
+        assertTrue(
+            properties.getAllowedDomains().getClass().getName().contains("ImmutableCollections"),
+            "allowedDomains must be an unmodifiable list"
+        );
     }
 
     @Test
@@ -77,6 +86,27 @@ class AuthConfigurationPropertiesTest {
         assertEquals(3, policies.account().maxAttempts());
         assertEquals(Duration.ofSeconds(120), policies.address().window());
         assertEquals(Duration.ofSeconds(900), policies.account().lockout());
+    }
+
+    @Test
+    void sessionCookiePropertiesShouldFallbackToHostPrefixedNameWhenBlank() {
+        AuthSessionCookieProperties properties = new AuthSessionCookieProperties("  ", true);
+
+        assertEquals("__Host-consentidos_session", properties.getCookieName());
+        assertTrue(properties.isCookieSecure());
+    }
+
+    @Test
+    void csrfPropertiesShouldFallbackWhenBlank() {
+        AuthCsrfProperties properties = new AuthCsrfProperties("  ", "  ");
+
+        assertEquals("X-Token-CSRF", properties.getHeaderName());
+        assertEquals("1", properties.getHeaderValue());
+    }
+
+    @Test
+    void authPropertiesConfigurationShouldBeConstructible() {
+        assertDoesNotThrow(AuthPropertiesConfiguration::new);
     }
 }
 
