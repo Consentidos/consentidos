@@ -10,6 +10,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,7 +27,7 @@ import static org.mockito.Mockito.when;
 class PostgresAuthUserRepositoryAdapterTest {
 
 	@Mock
-	private AuthUserJpaRepository authUserJpaRepository = mock(AuthUserJpaRepository.class);
+	private AuthUserJpaRepository authUserJpaRepository;
 
 	@InjectMocks
 	private PostgresAuthUserRepositoryAdapter adapter;
@@ -91,7 +92,8 @@ class PostgresAuthUserRepositoryAdapterTest {
 		AuthUser user = adapter.bindGoogleSub(id.toString(), "sub-1");
 
 		assertEquals("sub-1", user.googleSub());
-		verify(authUserJpaRepository, never()).save(any(AuthUserJpaEntity.class));
+		verify(authUserJpaRepository, never())
+			.bindGoogleSubIfUnbound(any(UUID.class), any(String.class), any(Instant.class));
 	}
 
 	@Test
@@ -101,18 +103,20 @@ class PostgresAuthUserRepositoryAdapterTest {
 			.thenReturn(Optional.of(activeEntity(id, "sub-existing", "user@mail.com")));
 
 		assertThrows(SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-new"));
+		verify(authUserJpaRepository, never())
+			.bindGoogleSubIfUnbound(any(UUID.class), any(String.class), any(Instant.class));
 	}
 
 	@Test
 	void should_bindGoogleSub_when_userHasNoGoogleSubYet() {
 		UUID id = UUID.randomUUID();
-		AuthUserJpaEntity entity = activeEntity(id, null, "user@mail.com");
-		when(authUserJpaRepository.findByIdAndActiveTrue(id)).thenReturn(Optional.of(entity));
-		when(authUserJpaRepository.save(entity)).thenAnswer(invocation -> {
-			AuthUserJpaEntity saved = invocation.getArgument(0);
-			assertEquals("sub-1", saved.getGoogleSub());
-			return saved;
-		});
+		AuthUserJpaEntity unbound = activeEntity(id, null, "user@mail.com");
+		AuthUserJpaEntity bound = activeEntity(id, "sub-1", "user@mail.com");
+		when(authUserJpaRepository.findByIdAndActiveTrue(id))
+			.thenReturn(Optional.of(unbound))
+			.thenReturn(Optional.of(bound));
+		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
+			.thenReturn(1);
 
 		AuthUser user = adapter.bindGoogleSub(id.toString(), "sub-1");
 
@@ -123,11 +127,79 @@ class PostgresAuthUserRepositoryAdapterTest {
 	@Test
 	void should_rejectBind_when_googleSubCollides() {
 		UUID id = UUID.randomUUID();
-		AuthUserJpaEntity entity = activeEntity(id, null, "user@mail.com");
-		when(authUserJpaRepository.findByIdAndActiveTrue(id)).thenReturn(Optional.of(entity));
-		when(authUserJpaRepository.save(entity)).thenThrow(new DataIntegrityViolationException("dup"));
+		when(authUserJpaRepository.findByIdAndActiveTrue(id))
+			.thenReturn(Optional.of(activeEntity(id, null, "user@mail.com")));
+		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
+			.thenThrow(new DataIntegrityViolationException("dup"));
 
-		assertThrows(SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1"));
+		SecurityException error = assertThrows(
+			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		);
+		assertEquals("Invalid login credentials", error.getMessage());
+	}
+
+	@Test
+	void should_rejectBind_when_conditionalUpdateAffectsNoRows() {
+		UUID id = UUID.randomUUID();
+		AuthUserJpaEntity unbound = activeEntity(id, null, "user@mail.com");
+		AuthUserJpaEntity takenByOtherBind = activeEntity(id, "sub-other", "user@mail.com");
+		when(authUserJpaRepository.findByIdAndActiveTrue(id))
+			.thenReturn(Optional.of(unbound))
+			.thenReturn(Optional.of(takenByOtherBind));
+		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
+			.thenReturn(0);
+
+		SecurityException error = assertThrows(
+			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		);
+		assertEquals("Invalid login credentials", error.getMessage());
+	}
+
+	@Test
+	void should_returnUser_when_concurrentBindWonWithSameSub() {
+		UUID id = UUID.randomUUID();
+		AuthUserJpaEntity unbound = activeEntity(id, null, "user@mail.com");
+		AuthUserJpaEntity boundByPeer = activeEntity(id, "sub-1", "user@mail.com");
+		when(authUserJpaRepository.findByIdAndActiveTrue(id))
+			.thenReturn(Optional.of(unbound))
+			.thenReturn(Optional.of(boundByPeer));
+		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
+			.thenReturn(0);
+
+		AuthUser user = adapter.bindGoogleSub(id.toString(), "sub-1");
+
+		assertEquals("sub-1", user.googleSub());
+		assertEquals(id.toString(), user.userId());
+	}
+
+	@Test
+	void should_rejectBind_when_reloadAfterSuccessfulUpdateFindsNoUser() {
+		UUID id = UUID.randomUUID();
+		when(authUserJpaRepository.findByIdAndActiveTrue(id))
+			.thenReturn(Optional.of(activeEntity(id, null, "user@mail.com")))
+			.thenReturn(Optional.empty());
+		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
+			.thenReturn(1);
+
+		SecurityException error = assertThrows(
+			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		);
+		assertEquals("Invalid login credentials", error.getMessage());
+	}
+
+	@Test
+	void should_rejectBind_when_reloadAfterZeroUpdateFindsNoUser() {
+		UUID id = UUID.randomUUID();
+		when(authUserJpaRepository.findByIdAndActiveTrue(id))
+			.thenReturn(Optional.of(activeEntity(id, null, "user@mail.com")))
+			.thenReturn(Optional.empty());
+		when(authUserJpaRepository.bindGoogleSubIfUnbound(eq(id), eq("sub-1"), any(Instant.class)))
+			.thenReturn(0);
+
+		SecurityException error = assertThrows(
+			SecurityException.class, () -> adapter.bindGoogleSub(id.toString(), "sub-1")
+		);
+		assertEquals("Invalid login credentials", error.getMessage());
 	}
 
 	private static AuthUserJpaEntity activeEntity(UUID id, String googleSub, String email) {
