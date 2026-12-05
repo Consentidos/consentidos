@@ -61,7 +61,7 @@ public class LoginWithGoogleUseCase {
 		try {
 			identity = googleIdentityVerifier.verifyIdToken(command.idToken());
 		} catch (AuthDependencyUnavailableException ex) {
-			loginAttemptRepository.release(address);
+			releaseAttemptBestEffort(address);
 			throw ex;
 		}
 		// A token Google signed is not a failure of the address.
@@ -92,7 +92,7 @@ public class LoginWithGoogleUseCase {
 
 			return new AuthSessionOutcome(sessionId, refresh.expiresAt());
 		} catch (AuthDependencyUnavailableException ex) {
-			loginAttemptRepository.release(account);
+			releaseAttemptBestEffort(account);
 			throw ex;
 		}
 	}
@@ -142,6 +142,19 @@ public class LoginWithGoogleUseCase {
 				return;
 			}
 			throw ex;
+		}
+	}
+
+	/** Prefer the original dependency 503 over a secondary Redis failure during attempt cleanup. */
+	private void releaseAttemptBestEffort(LoginAttemptKey key) {
+		try {
+			loginAttemptRepository.release(key);
+		} catch (RuntimeException cleanup) {
+			if (isInfrastructureFailure(cleanup)) {
+				log.warn("Failed to release login attempt after dependency outage: {}", cleanup.toString());
+				return;
+			}
+			throw cleanup;
 		}
 	}
 
