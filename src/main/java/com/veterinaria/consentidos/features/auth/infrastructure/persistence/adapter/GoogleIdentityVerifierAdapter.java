@@ -2,35 +2,64 @@ package com.veterinaria.consentidos.features.auth.infrastructure.persistence.ada
 
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
+import com.google.api.client.http.javanet.DefaultConnectionFactory;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import com.veterinaria.consentidos.features.auth.domain.entity.GoogleIdentity;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthDependencyUnavailableException;
 import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.repository.GoogleIdentityVerifier;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.GoogleAuthProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.security.GeneralSecurityException;
 import java.util.List;
 
 @Component
 public class GoogleIdentityVerifierAdapter implements GoogleIdentityVerifier {
 
+	private static final int CONNECT_TIMEOUT_MS = 3_000;
+	private static final int READ_TIMEOUT_MS = 3_000;
+
 	private final GoogleIdTokenVerifier verifier;
 	private final GoogleAuthProperties properties;
 
+	@Autowired
 	public GoogleIdentityVerifierAdapter(GoogleAuthProperties properties) {
 		this.properties = properties;
-		this.verifier = new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), GsonFactory.getDefaultInstance())
+		this.verifier = buildVerifier(properties);
+	}
+
+	private static GoogleIdTokenVerifier buildVerifier(GoogleAuthProperties properties) {
+		NetHttpTransport transport = new NetHttpTransport.Builder()
+			.setConnectionFactory(new TimedConnectionFactory())
+			.build();
+		return new GoogleIdTokenVerifier.Builder(transport, GsonFactory.getDefaultInstance())
 			.setAudience(properties.getClientIds())
 			.build();
+	}
+
+	static HttpURLConnection applyTimeouts(HttpURLConnection connection) {
+		connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+		connection.setReadTimeout(READ_TIMEOUT_MS);
+		return connection;
+	}
+
+	static final class TimedConnectionFactory extends DefaultConnectionFactory {
+		@Override
+		public HttpURLConnection openConnection(URL url) throws IOException {
+			return applyTimeouts(super.openConnection(url));
+		}
 	}
 
 	@Override
 	public GoogleIdentity verifyIdToken(String idToken) {
 		try {
-			GoogleIdToken token = verifier.verify(idToken);
+			GoogleIdToken token = verifyToken(idToken);
 			if (token == null) {
 				throw AuthenticationFailedException.invalidCredentials("Invalid Google id_token");
 			}
@@ -40,9 +69,13 @@ public class GoogleIdentityVerifierAdapter implements GoogleIdentityVerifier {
 			// The parser rejects text that is not a JWT at all.
 			throw AuthenticationFailedException.invalidCredentials("Invalid Google id_token", ex);
 		} catch (GeneralSecurityException | IOException ex) {
-			// Step 3 will map infrastructure outages to 503; for now keep opaque 401.
-			throw AuthenticationFailedException.invalidCredentials("Failed to verify Google id_token", ex);
+			throw AuthDependencyUnavailableException.unavailable("Failed to verify Google id_token", ex);
 		}
+	}
+
+	/** Package-visible so same-package tests can stub Google without a second Spring constructor. */
+	GoogleIdToken verifyToken(String idToken) throws GeneralSecurityException, IOException {
+		return verifier.verify(idToken);
 	}
 
 	GoogleIdentity toIdentity(GoogleIdToken.Payload payload) {

@@ -9,6 +9,7 @@ import com.veterinaria.consentidos.features.auth.application.usecase.LogoutUseCa
 import com.veterinaria.consentidos.features.auth.application.usecase.RefreshSessionUseCase;
 import com.veterinaria.consentidos.features.auth.domain.entity.RefreshTokenSession;
 import com.veterinaria.consentidos.features.auth.domain.entity.AuthSessionOutcome;
+import com.veterinaria.consentidos.features.auth.domain.exception.AuthDependencyUnavailableException;
 import com.veterinaria.consentidos.features.auth.domain.exception.AuthenticationFailedException;
 import com.veterinaria.consentidos.features.auth.domain.exception.LoginTemporarilyBlockedException;
 import com.veterinaria.consentidos.features.auth.infrastructure.config.AuthCsrfProperties;
@@ -258,6 +259,24 @@ class AuthControllerTest {
 			.andExpect(header().string("Retry-After", "897"))
 			.andExpect(jsonPath("$.status").value(429))
 			.andExpect(jsonPath("$.message").value("Login temporarily blocked"));
+	}
+
+	@Test
+	void aDependencyOutageOnLoginShouldAnswerServiceUnavailableWithRetryAfter() throws Exception {
+		when(loginWithGoogleUseCase.execute(any(LoginWithGoogleCommand.class)))
+			.thenThrow(AuthDependencyUnavailableException.unavailable("Failed to verify Google id_token"));
+
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(new LoginBody("token"))))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(header().string(
+				"Retry-After",
+				String.valueOf(AuthDependencyUnavailableException.DEFAULT_RETRY_AFTER_SECONDS)
+			))
+			.andExpect(jsonPath("$.status").value(503))
+			.andExpect(jsonPath("$.message").value(AuthDependencyUnavailableException.CLIENT_MESSAGE))
+			.andExpect(header().doesNotExist("Set-Cookie"));
 	}
 
 	@Test

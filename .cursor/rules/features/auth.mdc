@@ -22,6 +22,7 @@ rotate advanced the pointer) so a stale find cannot force a spurious 401.
 - Refresh rotation is **server-side only** (cookie → Redis). Do not accept `refreshToken` in request bodies.
 - Same-origin deployment (Kong / reverse proxy). Cross-site cookie auth is out of contract.
 - Auth 401 bodies use opaque messages only: login → `Invalid login credentials`; session/refresh/probe → `Authentication required`. Throw `AuthenticationFailedException` (detail for logs); never echo internal reasons to the client.
+- Auth dependency outages (Google cert fetch / Redis session save) → `AuthDependencyUnavailableException` → `503` + opaque message + `Retry-After`. Release the reserved login attempt; do not treat outages as failed credentials.
 
 ## Cookie
 Opaque session id, `HttpOnly; SameSite=Strict; Path=/; Secure` (name `__Host-consentidos_session` when Secure; `consentidos_session` only for explicit local HTTP). No `Domain`.
